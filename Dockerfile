@@ -24,8 +24,10 @@ ENV NEXT_PUBLIC_AGENTTEAMS_CONTROLLER_URL=${NEXT_PUBLIC_AGENTTEAMS_CONTROLLER_UR
 
 # Install native deps
 ARG APK_MIRROR=mirrors.aliyun.com
-RUN sed -i "s|dl-cdn.alpinelinux.org|${APK_MIRROR}|g" /etc/apk/repositories && \
-    apk add --no-cache ca-certificates
+RUN if [ ! -e /etc/ssl/certs/ca-certificates.crt ]; then \
+      sed -i "s|dl-cdn.alpinelinux.org|${APK_MIRROR}|g; s|cdn.alpinelinux.org|${APK_MIRROR}|g" /etc/apk/repositories && \
+      apk add --no-cache ca-certificates; \
+    fi
 
 # Install dependencies (lockfile included for reproducible builds)
 # NOTE: If Docker bridge DNS is broken, build with --network=host to use host networking.
@@ -62,8 +64,10 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 ARG APK_MIRROR=mirrors.aliyun.com
-RUN sed -i "s|dl-cdn.alpinelinux.org|${APK_MIRROR}|g" /etc/apk/repositories && \
-    apk add --no-cache ca-certificates
+RUN if [ ! -e /etc/ssl/certs/ca-certificates.crt ]; then \
+      sed -i "s|dl-cdn.alpinelinux.org|${APK_MIRROR}|g; s|cdn.alpinelinux.org|${APK_MIRROR}|g" /etc/apk/repositories && \
+      apk add --no-cache ca-certificates; \
+    fi
 
 # Create non-root user and persistent data directory
 RUN addgroup --system --gid 1001 nodejs && \

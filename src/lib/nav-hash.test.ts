@@ -16,7 +16,7 @@ import {
 const allSections = new Set([
   'overview', 'settings', 'chat', 'my-teams', 'tasks', 'artifacts', 'coding-runs', 'loops', 'my-workbench',
   'resources', 'team-agents', 'workers', 'teams', 'platform-assistant-settings', 'humans', 'skills', 'models',
-  'knowledge', 'audit', 'tools',
+  'knowledge', 'audit', 'tools', 'code-resources',
 ]);
 const isKnown = (s: string) => allSections.has(s) || s.startsWith('plugin-route:');
 
@@ -44,7 +44,7 @@ describe('isLayeredHash', () => {
 
 describe('hashForSection', () => {
   it('round-trips the tool page while retaining the old model, skill and knowledge routes', () => {
-    for (const section of ['tools', 'models', 'skills', 'knowledge']) {
+    for (const section of ['tools', 'models', 'skills', 'knowledge', 'code-resources']) {
       expect(resolveHash(hashForSection(section), isKnown)?.section).toBe(section);
       expect(resolveHash(section, isKnown)?.section).toBe(section);
     }
@@ -63,6 +63,7 @@ describe('hashForSection', () => {
     expect(hashForSection('humans')).toBe('console/resources/humans');
     expect(hashForSection('managers')).toBe('console/resources/managers');
     expect(hashForSection('skills')).toBe('console/resources/skills');
+    expect(hashForSection('code-resources')).toBe('console/resources/code-resources');
     expect(hashForSection('models')).toBe('console/resources/models');
     expect(hashForSection('knowledge')).toBe('console/resources/knowledge');
     expect(hashForSection('audit')).toBe('console/governance/audit');
@@ -175,6 +176,7 @@ describe('resolveHash — layered hashes', () => {
     expect(resolveHash('console/resources/team-agents', isKnown)?.section).toBe('teams');
     expect(resolveHash('console/resources/humans', isKnown)?.section).toBe('humans');
     expect(resolveHash('console/resources/skills', isKnown)?.section).toBe('skills');
+    expect(resolveHash('console/resources/code-resources', isKnown)?.section).toBe('code-resources');
     expect(resolveHash('console/governance/audit', isKnown)?.section).toBe('audit');
     expect(resolveHash('console/system/overview', isKnown)?.section).toBe('overview');
   });
@@ -200,7 +202,7 @@ describe('resolveHash — legacy flat hashes stay reachable (PRD §5.4)', () => 
   it('resolves every legacy flat hash', () => {
     const legacy = [
       'overview', 'chat', 'tasks', 'artifacts', 'coding-runs',
-      'humans', 'skills', 'models', 'knowledge', 'audit',
+      'humans', 'skills', 'models', 'knowledge', 'audit', 'code-resources',
     ];
     for (const hash of legacy) {
       expect(resolveHash(hash, isKnown)?.section).toBe(hash);

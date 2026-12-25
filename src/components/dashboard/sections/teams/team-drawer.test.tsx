@@ -328,9 +328,9 @@ describe('TeamDrawer · 分区与骨架', () => {
     expect(screen.queryByText('暂时无法连接对话服务，请检查服务状态。')).not.toBeInTheDocument();
   });
 
-  it('uses three direct tabs and keeps secondary settings collapsed', () => {
+  it('uses four direct tabs and keeps secondary settings collapsed', () => {
     renderDrawer();
-    for (const title of ['基本信息', '成员管理', 'Agent 管理']) {
+    for (const title of ['基本信息', '成员管理', 'Agent 管理', '代码资源']) {
       expect(screen.getByRole('tab', { name: new RegExp(title) })).toBeInTheDocument();
     }
     expect(screen.getByRole('button', { name: '高级设置' })).toHaveAttribute('aria-expanded', 'false');
@@ -390,9 +390,9 @@ describe('TeamDrawer · 基本信息 / LLM 调优', () => {
     expect(screen.getByRole('switch', { name: '允许通过 Leader 修改提示词' })).toBeDisabled();
   });
 
-  it('uses three tabs and preserves drafts when switching between them', () => {
+  it('uses four tabs and preserves drafts when switching between them', () => {
     renderDrawer();
-    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(screen.queryByRole('button', { name: '下一步' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('描述'), { target: { value: '未保存的描述' } });
     fireEvent.mouseDown(screen.getByRole('tab', { name: /成员管理/ }), { button: 0 });
