@@ -34,7 +34,10 @@ const MAX_SESSIONS = 1000;
 export type ControllerCredential =
   | { kind: 'sa' } // Legacy external Console-only deployments
   | { kind: 'controller-token'; token: string } // Explicit operational token login
-  | { kind: 'matrix'; token: string }; // Human L1/L2/L3; Controller authorizes each operation
+  // Human L1/L2/L3; Controller authorizes each operation. userId/deviceId
+  // come from the homeserver login response and are echoed to the client by
+  // /api/auth/session so an SSO session can hydrate the browser Matrix store.
+  | { kind: 'matrix'; token: string; userId?: string; deviceId?: string };
 
 export interface DashboardSession {
   sid: string;
@@ -281,7 +284,8 @@ export interface CookieRequestLike {
   nextUrl?: { protocol?: string };
 }
 
-function requestIsHttps(request: CookieRequestLike): boolean {
+/** Transport scheme of the request (forwarded proto first, then the URL). */
+export function requestIsHttps(request: CookieRequestLike): boolean {
   // Behind a TLS-terminating proxy the request itself is HTTP but the
   // forwarded proto is HTTPS — trust that first, then fall back to the URL.
   const forwarded = request.headers.get('x-forwarded-proto');

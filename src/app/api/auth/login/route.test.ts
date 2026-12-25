@@ -819,3 +819,77 @@ describe('Human login through Controller', () => {
     expect(sessionFrom(res)?.credential).toEqual({ kind: 'matrix', token: 'own-matrix-token' });
   });
 });
+
+describe('SSO login token (the Matrix track, opened by /api/auth/sso/callback)', () => {
+  const SSO_CALLBACK = { 'x-agentteams-sso-callback': '1' };
+
+  function tokenRequest(headers: Record<string, string> = SSO_CALLBACK, extra: Record<string, unknown> = {}) {
+    return new NextRequest('http://dashboard.test/api/auth/login', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ matrixLoginToken: 'one-shot-sso-token', ...extra }),
+    });
+  }
+
+  beforeEach(() => {
+    __resetSessionStoreForTests();
+    vi.stubEnv('DASHBOARD_SESSION_SECRET', 'c'.repeat(64));
+    vi.stubEnv('AGENTTEAMS_HIGRESS_ADAPTER_MODE', 'direct');
+    vi.mocked(callHigressConsole).mockReset();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it('redeems the token through the homeserver and records its identity in the session', async () => {
+    const fetchMock = installFetch({ me: { status: 200, body: HUMAN(2) } });
+    const res = await POST(tokenRequest());
+    expect(res.status).toBe(200);
+
+    // m.login.token on the homeserver; no Console track for an SSO login.
+    expect(matrixLoginCalls(fetchMock)).toBe(1);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ type: 'm.login.token', token: 'one-shot-sso-token' });
+    expect(consoleCalls()).toBe(0);
+
+    // The session carries the homeserver identity: the browser re-hydrates its
+    // Matrix store from it (POST /api/auth/sso/credentials) after the callback.
+    expect(sessionFrom(res)?.credential).toEqual({
+      kind: 'matrix', token: 'own-matrix-token', userId: '@alice:matrix.local', deviceId: 'device',
+    });
+    expect(sessionFrom(res)?.user).toBe('human-alice');
+    expect(res.headers.get('set-cookie')).toContain(SESSION_COOKIE_NAME);
+  });
+
+  it('answers 401 for a rejected token without retrying it (one-shot)', async () => {
+    const fetchMock = installFetch({ matrixLoginStatus: 403 });
+    const res = await POST(tokenRequest());
+    expect(res.status).toBe(401);
+    expect(matrixLoginCalls(fetchMock)).toBe(1);
+  });
+
+  it('answers 503 retryable when the homeserver is unreachable', async () => {
+    const fetchMock = installFetch({ matrixLoginSequence: ['network', 'network'] });
+    const res = await POST(tokenRequest());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ retryable: true });
+    expect(matrixLoginCalls(fetchMock)).toBe(1);
+  });
+
+  it('refuses a token that did not come from the SSO callback', async () => {
+    const fetchMock = installFetch();
+    const res = await POST(tokenRequest({}));
+    expect(res.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('leaves a password login untouched when a login token rides along', async () => {
+    consoleRejected();
+    const fetchMock = installFetch({ me: { status: 200, body: HUMAN(2) } });
+    const res = await POST(tokenRequest(SSO_CALLBACK, { username: 'alice', password: 'password' }));
+    expect(res.status).toBe(200);
+    const [, init] = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/_matrix/client/v3/login')) as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({ type: 'm.login.password', identifier: { user: 'alice' } });
+    // Password logins keep the session shape they always had.
+    expect(sessionFrom(res)?.credential).toEqual({ kind: 'matrix', token: 'own-matrix-token' });
+  });
+});
