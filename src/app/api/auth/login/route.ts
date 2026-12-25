@@ -28,25 +28,13 @@ import {
   HigressConsoleConfigurationError,
 } from '../../higress/proxy-helper';
 import { getAuthToken, getControllerUrl } from '../../agentteams/proxy-helper';
-import { createSession, sessionCookieHeader } from '@/lib/dashboard-session';
-import { backendAuthHeader, orderedCandidates, pickBackendUrl } from '@/lib/backend-config';
+import { createSession, sessionCookieHeader, type ControllerCredential } from '@/lib/dashboard-session';
+import { backendAuthHeader, orderedCandidates } from '@/lib/backend-config';
 import { validateHomeserverUrl } from '@/lib/homeserver-allowlist';
+import { resolveMatrixHomeserver } from '@/lib/matrix-homeserver';
 
-// Matrix homeserver for password login — resolved PER LOGIN ATTEMPT
-// (post-merge review Block 1): saved config (setup page) > env > embedded
-// co-located default (the dashboard container reaches Tuwunel directly
-// inside the agentteams-controller container). The module-level constant
-// this replaced ignored the saved config, so a standalone deployment with
-// Matrix elsewhere always hit the in-cluster address and the Matrix track
-// silently died.
-function resolveMatrixHomeserver(): string {
-  return (
-    pickBackendUrl('matrix') ||
-    process.env.NEXT_PUBLIC_MATRIX_API_URL ||
-    process.env.AGENTTEAMS_MATRIX_URL ||
-    'http://agentteams-controller:6167'
-  );
-}
+// The Matrix homeserver is resolved per call by resolveMatrixHomeserver()
+// (saved config > env > embedded default) — shared with the SSO routes.
 
 interface HumanRecord {
   name?: string;
@@ -192,11 +180,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** One Matrix password-login round trip (retry/backoff is the caller's job). */
-async function matrixLoginAttempt(
-  username: string,
-  password: string,
+/** One Matrix login round trip (retry/backoff is the caller's job). */
+async function postMatrixLogin(
+  payload: Record<string, unknown>,
   homeserver: string,
+  track: string,
   attempt: number,
 ): Promise<MatrixLoginResult> {
   const host = upstreamHost(homeserver);
@@ -205,17 +193,13 @@ async function matrixLoginAttempt(
     const res = await fetch(`${homeserver}/_matrix/client/v3/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...backendAuthHeader('matrix', homeserver) },
-      body: JSON.stringify({
-        type: 'm.login.password',
-        identifier: { type: 'm.id.user', user: username },
-        password,
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(MATRIX_LOGIN_TIMEOUT_MS),
     });
     const elapsed = Date.now() - startedAt;
     if (res.ok) {
       const data = await res.json();
-      console.warn(`[auth/login] matrix attempt ${attempt} ${host} HTTP ${res.status} (${elapsed}ms) -> ok`);
+      console.warn(`[auth/login] matrix ${track} attempt ${attempt} ${host} HTTP ${res.status} (${elapsed}ms) -> ok`);
       return {
         kind: 'ok',
         data: {
@@ -227,18 +211,88 @@ async function matrixLoginAttempt(
       };
     }
     if (res.status === 401 || res.status === 403) {
-      console.warn(`[auth/login] matrix attempt ${attempt} ${host} HTTP ${res.status} (${elapsed}ms) -> invalid`);
+      console.warn(`[auth/login] matrix ${track} attempt ${attempt} ${host} HTTP ${res.status} (${elapsed}ms) -> invalid`);
       return { kind: 'invalid', detail: `HTTP ${res.status}` };
     }
     // 429 / 5xx (and anything else non-2xx): the homeserver is reachable but
     // cannot answer right now — transient, never a credential verdict.
-    console.warn(`[auth/login] matrix attempt ${attempt} ${host} HTTP ${res.status} (${elapsed}ms) -> transient`);
+    console.warn(`[auth/login] matrix ${track} attempt ${attempt} ${host} HTTP ${res.status} (${elapsed}ms) -> transient`);
     return { kind: 'unavailable', detail: `HTTP ${res.status}` };
   } catch (err) {
     const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    console.warn(`[auth/login] matrix attempt ${attempt} ${host} ${detail} (${Date.now() - startedAt}ms) -> transient`);
+    console.warn(`[auth/login] matrix ${track} attempt ${attempt} ${host} ${detail} (${Date.now() - startedAt}ms) -> transient`);
     return { kind: 'unavailable', detail };
   }
+}
+
+async function matrixLoginAttempt(
+  username: string,
+  password: string,
+  homeserver: string,
+  attempt: number,
+): Promise<MatrixLoginResult> {
+  return postMatrixLogin(
+    {
+      type: 'm.login.password',
+      identifier: { type: 'm.id.user', user: username },
+      password,
+    },
+    homeserver,
+    'password',
+    attempt,
+  );
+}
+
+/** Redeem a homeserver SSO login token (one-shot; a retry cannot succeed). */
+async function matrixTokenLoginAttempt(token: string, homeserver: string): Promise<MatrixLoginResult> {
+  return postMatrixLogin({ type: 'm.login.token', token }, homeserver, 'token', 1);
+}
+
+/** Validate the configured homeserver and redeem an SSO login token on it. */
+async function tryMatrixTokenLogin(token: string): Promise<MatrixLoginResult> {
+  const homeserver = resolveMatrixHomeserver();
+  try {
+    validateHomeserverUrl(homeserver, { allowPrivateNetwork: true });
+  } catch {
+    console.error(`[auth/login] matrix homeserver rejected by the allowlist: ${upstreamHost(homeserver)}`);
+    return { kind: 'unavailable', detail: 'invalid homeserver url' };
+  }
+  return matrixTokenLoginAttempt(token, homeserver);
+}
+
+async function attemptMatrixTokenLogin(request: NextRequest, token: string): Promise<MatrixAttempt> {
+  const matrix = await tryMatrixTokenLogin(token);
+  return matrixAttemptFromLoginResult(request, matrix, { username: '', password: '' }, '', true);
+}
+
+/** Shared verdict mapping of a homeserver login round trip. */
+async function matrixAttemptFromLoginResult(
+  request: NextRequest,
+  matrix: MatrixLoginResult,
+  admin: AdminCredentials,
+  username: string,
+  keepDeviceIdentity = false,
+): Promise<MatrixAttempt> {
+  if (matrix.kind === 'invalid') {
+    return {
+      kind: 'invalid',
+      response: NextResponse.json({ success: false, error: 'Invalid username or password' }, { status: 401 }),
+    };
+  }
+  if (matrix.kind === 'unavailable') {
+    return {
+      kind: 'unavailable',
+      response: NextResponse.json(
+        {
+          success: false,
+          error: '认证服务暂时不可用（Matrix 登录超时/不可达），请稍后重试',
+          retryable: true,
+        },
+        { status: 503 },
+      ),
+    };
+  }
+  return establishMatrixSession(request, matrix.data, admin, username, keepDeviceIdentity);
 }
 
 /**
@@ -280,6 +334,21 @@ export async function POST(request: NextRequest) {
     const controllerToken = typeof body.controllerToken === 'string' ? body.controllerToken.trim() : '';
     if (!username && !password && controllerToken && !isExternal) {
       return await attemptControllerTokenLogin(request, controllerToken);
+    }
+    // SSO callback (GET /api/auth/sso/callback/[state]) redeems the
+    // homeserver's one-shot login token through here. The marker header is
+    // set only by that server-side call; a cross-site form cannot add
+    // headers, so it cannot turn a login token into a session cookie.
+    const matrixLoginToken = typeof body.matrixLoginToken === 'string' ? body.matrixLoginToken.trim() : '';
+    if (
+      !username &&
+      !password &&
+      !controllerToken &&
+      matrixLoginToken &&
+      !isExternal &&
+      request.headers.get('x-agentteams-sso-callback') === '1'
+    ) {
+      return (await attemptMatrixTokenLogin(request, matrixLoginToken)).response;
     }
     if (!username || !password) {
       return NextResponse.json({ success: false, error: 'Username and password are required' }, { status: 400 });
@@ -658,26 +727,24 @@ async function attemptMatrixLogin(
   admin: AdminCredentials,
 ): Promise<MatrixAttempt> {
   const matrix = await tryMatrixLogin(username, password);
-  if (matrix.kind === 'invalid') {
-    return {
-      kind: 'invalid',
-      response: NextResponse.json({ success: false, error: 'Invalid username or password' }, { status: 401 }),
-    };
-  }
-  if (matrix.kind === 'unavailable') {
-    return {
-      kind: 'unavailable',
-      response: NextResponse.json(
-        {
-          success: false,
-          error: '认证服务暂时不可用（Matrix 登录超时/不可达），请稍后重试',
-          retryable: true,
-        },
-        { status: 503 },
-      ),
-    };
-  }
-  const matrixData = matrix.data;
+  return matrixAttemptFromLoginResult(request, matrix, admin, username);
+}
+
+/**
+ * Establish the dashboard session for a homeserver-issued access token
+ * (password login or SSO token redemption). Same identity resolution as
+ * above: the own-token /me lookup on a modern Controller, the legacy
+ * fallbacks otherwise. `keepDeviceIdentity` records the token's homeserver
+ * user/device in the session (SSO: the browser re-hydrates its Matrix store
+ * from the session after the login response reached it).
+ */
+async function establishMatrixSession(
+  request: NextRequest,
+  matrixData: Record<string, unknown>,
+  admin: AdminCredentials,
+  username: string,
+  keepDeviceIdentity = false,
+): Promise<MatrixAttempt> {
   if (!matrixData.accessToken) {
     return {
       kind: 'invalid',
@@ -818,8 +885,16 @@ async function attemptMatrixLogin(
   // or a verified deployment admin vouched for this account). The Matrix
   // token is still returned to the client for chat only. L2/L3 (modern or
   // legacy) keep their own token — the A2 chain.
-  const credential: { kind: 'sa' } | { kind: 'matrix'; token: string } =
-    legacyL1 ? { kind: 'sa' } : { kind: 'matrix', token };
+  const matrixCredential: Extract<ControllerCredential, { kind: 'matrix' }> = {
+    kind: 'matrix',
+    token,
+    // Homeserver identity of the token — POST /api/auth/sso/credentials echoes
+    // it so a session created by the SSO callback can hydrate the browser
+    // Matrix store. Password logins get it in the login response instead.
+    ...(keepDeviceIdentity && typeof matrixData.userId === 'string' && matrixData.userId ? { userId: matrixData.userId } : {}),
+    ...(keepDeviceIdentity && typeof matrixData.deviceId === 'string' && matrixData.deviceId ? { deviceId: matrixData.deviceId } : {}),
+  };
+  const credential: ControllerCredential = legacyL1 ? { kind: 'sa' } : matrixCredential;
 
   let cookieValue: string;
   try {

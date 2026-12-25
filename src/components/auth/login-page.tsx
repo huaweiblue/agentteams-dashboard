@@ -3,12 +3,13 @@
 import { useEffect, useState } from 'react';
 import { apiUrl } from '@/lib/api-base';
 import { useMatrixStore } from '@/lib/matrix-store';
-import { Lock, LogIn, RefreshCw, AlertCircle, ArrowUpRight, ShieldCheck, Settings2 } from 'lucide-react';
+import { Lock, LogIn, RefreshCw, AlertCircle, ArrowUpRight, ShieldCheck, Settings2, Fingerprint } from 'lucide-react';
 import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SignInLayout } from './sign-in-layout';
+import { startSsoLogin, type SsoLoginMode } from '@/lib/sso-client';
 
 interface LoginPageProps {
   onLoginSuccess?: () => void;
@@ -17,9 +18,20 @@ interface LoginPageProps {
    * the login itself succeeded but the Controller/gateway rejected the
    * credential. Show an actionable notice — never retry automatically. */
   dataPlaneRejected?: boolean;
+  /** SSO login through the homeserver (OIDC): 'off' keeps the password-only
+   * form; 'manual'/'auto' add a "使用统一认证登录" button above it. */
+  ssoMode?: SsoLoginMode;
+  /** Why the last SSO round trip failed (`?sso_error=…`), shown above the form. */
+  ssoError?: string | null;
 }
 
-export function LoginPage({ onLoginSuccess, defaultUsername = '', dataPlaneRejected = false }: LoginPageProps) {
+export function LoginPage({
+  onLoginSuccess,
+  defaultUsername = '',
+  dataPlaneRejected = false,
+  ssoMode = 'off',
+  ssoError = null,
+}: LoginPageProps) {
   const [username, setUsername] = useState(defaultUsername);
   const [password, setPassword] = useState('');
   const [adminUsername, setAdminUsername] = useState('');
@@ -129,6 +141,29 @@ export function LoginPage({ onLoginSuccess, defaultUsername = '', dataPlaneRejec
                 登录凭据被 Controller 拒绝，请重新登录。若仍无法访问，请联系管理员检查 Human 权限和后端配置。
               </span>
             </div>
+          )}
+          {ssoError && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <AlertCircle className="mt-0.5 w-4 h-4 shrink-0" />
+              <span>{ssoError}</span>
+            </div>
+          )}
+          {ssoMode !== 'off' && (
+            <>
+              <Button
+                type="button"
+                onClick={() => startSsoLogin()}
+                className="w-full h-11 rounded-xl"
+              >
+                <Fingerprint className="w-4 h-4 mr-2" />
+                使用统一认证登录
+              </Button>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                或使用账号密码登录
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </>
           )}
           <div className="space-y-2">
             <Label htmlFor="higress-username">用户名</Label>

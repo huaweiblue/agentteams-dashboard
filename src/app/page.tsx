@@ -14,6 +14,15 @@ import { ThemeProvider } from '@/components/theme/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useMatrixStore } from '@/lib/matrix-store';
+import {
+  clearSsoAutoRedirectMark,
+  hasSsoAutoRedirectMark,
+  markSsoAutoRedirect,
+  ssoErrorMessage,
+  ssoRedirectUrl,
+  type SsoLoginMode,
+} from '@/lib/sso-client';
 
 type AuthState =
   | { status: 'loading' }
@@ -32,6 +41,40 @@ type SetupState =
 // F1 pre-login backend setup gate: independent of the (post-login)
 // controller-side setup wizard above.
 type PreSetupState = { status: 'loading' } | { status: 'required' } | { status: 'complete' };
+
+/**
+ * SSO: a session created by the /api/auth/sso/callback redirect never had a
+ * login response reach this browser. The landing page (?sso_login=1) loads the
+ * session's homeserver credentials (POST — GET /api/auth/session keeps the
+ * token server-side) and hydrates the Matrix store (chat/sync). A store that
+ * already holds the session's token is left alone (setMatrixAuth restarts sync).
+ */
+function hydrateMatrixStoreAfterSso(): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('sso_login');
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  fetch(apiUrl('/api/auth/sso/credentials'), { method: 'POST', credentials: 'same-origin' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => hydrateMatrixAuthFromSession(data?.matrix))
+    .catch(() => {
+      /* chat/sync simply stays logged out; the dashboard session is unaffected */
+    });
+}
+
+function hydrateMatrixAuthFromSession(matrix: unknown): void {
+  if (!matrix || typeof matrix !== 'object') return;
+  const { accessToken, userId, deviceId, homeserver } = matrix as Record<string, unknown>;
+  if (typeof accessToken !== 'string' || !accessToken) return;
+  if (typeof homeserver !== 'string' || !homeserver) return;
+  const store = useMatrixStore.getState();
+  if (store.isLoggedIn && store.accessToken === accessToken) return;
+  store.setMatrixAuth({
+    accessToken,
+    userId: typeof userId === 'string' ? userId : '',
+    deviceId: typeof deviceId === 'string' ? deviceId : '',
+    homeserver,
+  });
+}
 
 export default function Home() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
@@ -52,6 +95,10 @@ export default function Home() {
   // F7: server-side Matrix homeserver candidates (stateless deployments
   // only, from /mode) — prefill for the first-time login address.
   const [defaultHomeservers, setDefaultHomeservers] = useState<string[] | null>(null);
+  // SSO login through the homeserver (OIDC behind it): null until
+  // /api/auth/sso/status answers; off keeps the password-only form.
+  const [ssoMode, setSsoMode] = useState<SsoLoginMode | null>(null);
+  const [ssoError, setSsoError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,6 +157,11 @@ export default function Home() {
 
         // ── Stateful mode: unchanged M19 session flow ──
         if (!cancelled) setAuthMode('stateful');
+        // SSO availability is resolved in parallel with the session check.
+        const ssoStatus = fetch(apiUrl('/api/auth/sso/status'), { credentials: 'same-origin' })
+          .then((res) => res.json())
+          .then((data): SsoLoginMode => (data?.mode === 'auto' || data?.mode === 'manual' ? data.mode : 'off'))
+          .catch((): SsoLoginMode => 'off');
         return fetch(apiUrl('/api/auth/session'), { credentials: 'same-origin' })
           .then((res) => res.json())
           .then((data) => {
@@ -126,6 +178,26 @@ export default function Home() {
               setDataPlaneRejected(
                 params.get('reason') === 'unauthorized' && params.get('from') === 'data401',
               );
+              // SSO: a failed round trip comes back as ?sso_error=<code> —
+              // shown on the login page, and it never starts another
+              // automatic attempt.
+              setSsoError(ssoErrorMessage(params.get('sso_error')));
+              ssoStatus.then((mode) => {
+                if (cancelled) return;
+                setSsoMode(mode);
+                const automatic =
+                  mode === 'auto' &&
+                  !params.get('sso_error') &&
+                  params.get('setup') !== '1' &&
+                  params.get('reason') !== 'unauthorized' &&
+                  !hasSsoAutoRedirectMark();
+                if (!automatic) return;
+                // One automatic attempt per tab: the marker is cleared only
+                // once a session is seen, so a round trip that ends without a
+                // session (or a logout) lands on the password form instead of
+                // looping through the identity provider.
+                if (markSsoAutoRedirect()) window.location.assign(ssoRedirectUrl());
+              });
               // F1: before offering the login form, check whether the dashboard
               // has any usable backend addresses. Standalone installs without
               // env config must configure backends FIRST (token-gated),
@@ -143,6 +215,13 @@ export default function Home() {
               return;
             }
             setAuth({ status: 'authenticated', username: data.username });
+            // SSO: the session exists — allow a later automatic attempt again,
+            // and hydrate the Matrix store when the session was created by
+            // the SSO callback (no login response reached this browser).
+            clearSsoAutoRedirectMark();
+            if (new URLSearchParams(window.location.search).get('sso_login') === '1') {
+              hydrateMatrixStoreAfterSso();
+            }
             // M19: publish the dashboard level for the UI level gate (nav items).
             // Falls back to 3 (full nav) when the session endpoint predates the
             // level field or in AUTH_DISABLED dev setups.
@@ -236,7 +315,12 @@ export default function Home() {
         {preSetup.status === 'required' ? (
           <BackendSetupPage onDone={handleLoginSuccess} reconfigure={forceSetup} />
         ) : (
-          <LoginPage onLoginSuccess={handleLoginSuccess} dataPlaneRejected={dataPlaneRejected} />
+          <LoginPage
+            onLoginSuccess={handleLoginSuccess}
+            dataPlaneRejected={dataPlaneRejected}
+            ssoMode={ssoMode ?? 'off'}
+            ssoError={ssoError}
+          />
         )}
         <Toaster position="top-right" richColors />
       </ThemeProvider>

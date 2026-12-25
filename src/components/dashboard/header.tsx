@@ -23,6 +23,7 @@ import {
 import { isComposing, isDesktopHover } from '@/lib/desktop-interactions';
 import { apiUrl, requestJson } from '@/lib/api-base';
 import { useMatrixStore } from '@/lib/matrix-store';
+import { markSsoAutoRedirect } from '@/lib/sso-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -123,6 +124,9 @@ export function DashboardHeader({
   const handleLogout = () => {
     // The login UI is rendered at the ROOT path (page.tsx shows LoginPage when
     // unauthenticated) — there is no /login route (404).
+    // An explicit logout must not be undone by the automatic SSO login (the
+    // identity-provider session usually outlives it): mark this tab.
+    markSsoAutoRedirect();
     void fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'same-origin' }).finally(() => {
       window.location.replace(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/`);
     });

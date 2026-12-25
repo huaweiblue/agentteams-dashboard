@@ -3,11 +3,17 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginPage } from './login-page';
 
-const { setMatrixAuth } = vi.hoisted(() => ({ setMatrixAuth: vi.fn() }));
+const { setMatrixAuth, startSsoLogin } = vi.hoisted(() => ({ setMatrixAuth: vi.fn(), startSsoLogin: vi.fn() }));
 
 vi.mock('@/lib/matrix-store', () => ({
   useMatrixStore: (selector: (_s: { setMatrixAuth: typeof setMatrixAuth }) => unknown) =>
     selector({ setMatrixAuth }),
+}));
+
+// SSO: only the navigation is stubbed — the button must go through the shared helper.
+vi.mock('@/lib/sso-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/sso-client')>()),
+  startSsoLogin,
 }));
 
 const TOKEN_ENTRY = '仅用 Controller 管理员 token 登录';
@@ -212,5 +218,39 @@ describe('LoginPage L1 admin verification', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({ username: 'admin', password: 'password' });
+  });
+});
+
+describe('LoginPage 统一认证 (SSO) entry', () => {
+  const SSO_BUTTON = '使用统一认证登录';
+
+  it('stays password-only when SSO is off (the default)', () => {
+    render(<LoginPage />);
+    expect(screen.queryByRole('button', { name: SSO_BUTTON })).toBeNull();
+    expect(screen.queryByText('或使用账号密码登录')).toBeNull();
+    expect(screen.getByLabelText('密码')).toHaveFocus();
+  });
+
+  it('offers the SSO button above the unchanged password form', () => {
+    render(<LoginPage ssoMode="manual" />);
+    const button = screen.getByRole('button', { name: SSO_BUTTON });
+    expect(button).toHaveAttribute('type', 'button');
+    expect(screen.getByText('或使用账号密码登录')).toBeInTheDocument();
+    expect(screen.getByLabelText('用户名')).toBeInTheDocument();
+    expect(screen.getByLabelText('密码')).toHaveFocus();
+    expect(startSsoLogin).not.toHaveBeenCalled();
+  });
+
+  it('starts the SSO round trip on click', () => {
+    render(<LoginPage ssoMode="auto" />);
+    fireEvent.click(screen.getByRole('button', { name: SSO_BUTTON }));
+    expect(startSsoLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why a round trip failed and keeps the password form available', () => {
+    render(<LoginPage ssoMode="manual" ssoError="统一认证已通过，但该账号无法进入工作区" />);
+    expect(screen.getByText('统一认证已通过，但该账号无法进入工作区')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /登录工作区/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('用户名')).toHaveValue('');
   });
 });
