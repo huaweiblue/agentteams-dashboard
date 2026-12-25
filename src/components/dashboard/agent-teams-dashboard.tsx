@@ -77,6 +77,7 @@ const TracingSection = lazy(() => import('./sections/tracing-section').then(m =>
 const KnowledgeSection = lazy(() => import('./sections/knowledge-section').then(m => ({ default: m.KnowledgeSection })));
 const FilesSection = lazy(() => import('./sections/files-section').then(m => ({ default: m.FilesSection })));
 const McpServersSection = lazy(() => import('./sections/mcps/mcp-servers-section').then(m => ({ default: m.McpServersSection })));
+const CodeResourcesSection = lazy(() => import('./sections/code-resources-section').then(m => ({ default: m.CodeResourcesSection })));
 
 export const sectionMap: Record<string, React.ComponentType> = {
   settings: SettingsPage,
@@ -88,6 +89,7 @@ export const sectionMap: Record<string, React.ComponentType> = {
   resources: AgentsSection,
   'team-agents': TeamsSection,
   workers: AgentsSection,
+  'code-resources': CodeResourcesSection,
   skills: ResourceCenterSection,
   teams: TeamsSection,
   'platform-assistant-settings': PlatformAssistantSettingsSection,
@@ -118,6 +120,7 @@ export const pageDescriptions: Record<string, string> = {
   resources: '查看团队、成员及 Agent 的协作关系。',
   'team-agents': '查看团队成员、协作关系与配置。',
   workers: '管理 Agent，查看运行状态和配置。',
+  'code-resources': '统一管理项目代码仓库、镜像状态与 Agent 读写权限。',
   humans: '管理工作区用户、权限和协作账号。',
   teams: '查看团队成员、协作关系与配置。',
   'platform-assistant-settings': '配置平台助手的模型、提示词、技能与运行参数。',
