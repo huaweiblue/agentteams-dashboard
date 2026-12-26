@@ -1,0 +1,30 @@
+import { NextRequest } from 'next/server';
+import { getControllerUrl, proxyToAgentTeams } from '../../../proxy-helper';
+import { enforceServerSideRbac } from '@/lib/server-auth';
+
+export const dynamic = 'force-dynamic';
+
+type Ctx = { params: Promise<{ name: string }> };
+
+export async function GET(request: NextRequest, { params }: Ctx) {
+  const { name } = await params;
+  const denied = await enforceServerSideRbac(request, 'view', 'team', name);
+  if (denied) return denied;
+  return proxyToAgentTeams(
+    request,
+    getControllerUrl(request),
+    `/api/v1/teams/${encodeURIComponent(name)}/webhooks`,
+    { forwardBody: false },
+  );
+}
+
+export async function POST(request: NextRequest, { params }: Ctx) {
+  const { name } = await params;
+  const denied = await enforceServerSideRbac(request, 'update', 'team', name);
+  if (denied) return denied;
+  return proxyToAgentTeams(
+    request,
+    getControllerUrl(request),
+    `/api/v1/teams/${encodeURIComponent(name)}/webhooks`,
+  );
+}

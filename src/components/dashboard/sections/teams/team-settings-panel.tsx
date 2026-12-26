@@ -21,6 +21,7 @@ import {
   Check,
   ChevronDown,
   Loader2,
+  Link2,
   Puzzle,
   SlidersHorizontal,
   Trash2,
@@ -54,6 +55,7 @@ import { TeamUsersPanel } from './team-users-panel';
 import { TeamSkillsPanel } from './team-skills-panel';
 import { CodeResourcesSection } from '../code-resources-section';
 import { TeamEnvironmentsPanel } from './team-environments-panel';
+import { TeamWebhooksPanel } from './team-webhooks-panel';
 import {
   buildBasicDraft,
   buildBasicUpdate,
@@ -137,9 +139,10 @@ export function TeamSettingsPanel({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const canManageCodeResources = userLevel >= 3;
   const canManageEnvironments = userLevel >= 3;
-  const tabColumns = 3 + (canManageCodeResources ? 1 : 0) + (canManageEnvironments ? 1 : 0);
-  const tabGridClass = tabColumns >= 5 ? 'grid-cols-5' : tabColumns === 4 ? 'grid-cols-4' : 'grid-cols-3';
-  const initial = initialTab && ['basic', 'users', 'agents', ...(canManageCodeResources ? ['code-resources'] : []), ...(canManageEnvironments ? ['environments'] : [])].includes(initialTab) ? initialTab : 'basic';
+  const canManageWebhooks = userLevel >= 3;
+  const tabColumns = 3 + (canManageCodeResources ? 1 : 0) + (canManageEnvironments ? 1 : 0) + (canManageWebhooks ? 1 : 0);
+  const tabGridClass = tabColumns >= 6 ? 'grid-cols-6' : tabColumns >= 5 ? 'grid-cols-5' : tabColumns === 4 ? 'grid-cols-4' : 'grid-cols-3';
+  const initial = initialTab && ['basic', 'users', 'agents', ...(canManageCodeResources ? ['code-resources'] : []), ...(canManageEnvironments ? ['environments'] : []), ...(canManageWebhooks ? ['webhooks'] : [])].includes(initialTab) ? initialTab : 'basic';
   const teamAgentNames = Array.from(new Set([team.leaderName, ...(team.workerNames ?? [])].filter((name): name is string => Boolean(name))));
   const [tab, setTab] = useState(initial);
   const [visitedTabs, setVisitedTabs] = useState(() => new Set([initial]));
@@ -292,6 +295,7 @@ export function TeamSettingsPanel({
             <TabsTrigger value="agents">Agent 管理 <span className="text-xs text-muted-foreground">{agentCount}</span></TabsTrigger>
             {canManageCodeResources && <TabsTrigger value="code-resources">代码资源</TabsTrigger>}
             {canManageEnvironments && <TabsTrigger value="environments">环境资源</TabsTrigger>}
+            {canManageWebhooks && <TabsTrigger value="webhooks" data-testid="team-webhooks-tab"><Link2 className="size-3" aria-hidden="true" />Webhooks</TabsTrigger>}
           </TabsList>
         </div>}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
@@ -546,6 +550,11 @@ export function TeamSettingsPanel({
           {canManageEnvironments && visitedTabs.has('environments') && <TabsContent value="environments" forceMount hidden={tab !== 'environments'} className="m-0 space-y-4">
             <div><h3 className="text-sm font-medium">环境资源</h3><p className="mt-1 text-xs text-muted-foreground">为本团队设置默认 SSH 环境；团队内所有 Agent 默认可用（与 Agent 自身额外关联取并集）。环境定义在「资产中心 → 环境资源」维护。</p></div>
             <TeamEnvironmentsPanel teamName={team.name} />
+          </TabsContent>}
+
+          {canManageWebhooks && visitedTabs.has('webhooks') && <TabsContent value="webhooks" forceMount hidden={tab !== 'webhooks'} className="m-0 space-y-4">
+            <div><h3 className="text-sm font-medium">Webhook 触发</h3><p className="mt-1 text-xs text-muted-foreground">为团队维护多个 Webhook 入口；每个入口可配置独立的 Leader 处理指令，外部事件会被转成正式任务交给 Team Leader。</p></div>
+            <TeamWebhooksPanel teamName={team.name} canManage={canManageWebhooks} />
           </TabsContent>}
         </div>
       </Tabs>
