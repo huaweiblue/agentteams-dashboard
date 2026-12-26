@@ -17,7 +17,7 @@ export const workspaceMenus = [
   { id: 'workbench', label: '工作台', icon: Hammer, sections: ['tasks', 'artifacts', 'files', 'coding-runs'] },
   { id: 'my-teams', label: '团队', icon: Users, sections: ['my-teams'] },
   { id: 'models', label: '资产中心', icon: Library, sections: ['models', 'tools', 'skills', 'knowledge', 'code-resources'] },
-  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'humans', 'teams'] },
+  { id: 'resources', label: '成员与团队', icon: Users, sections: ['resources', 'workers', 'environments', 'humans', 'teams'] },
   { id: 'tracing', label: '观测与治理', icon: Activity, sections: ['plugin-route:monitor-panel/monitor', 'tracing', 'audit'] },
 ];
 
