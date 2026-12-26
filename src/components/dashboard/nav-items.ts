@@ -14,6 +14,7 @@ import {
   RefreshCcw,
   Hammer,
   Wrench,
+  Server,
   FolderOpen,
   GitBranch,
   type LucideIcon,
@@ -96,6 +97,7 @@ export const navItems: NavItem[] = [
   // 成员管理：Agent、用户、团队独立页面；Manager 设置由平台助手进入。
   { id: 'resources', label: '成员与团队', icon: Users, area: 'console', group: 'resources' },
   { id: 'workers', label: 'Agent', icon: Bot, area: 'console', group: 'resources', legacyGroup: 'runtime' },
+  { id: 'environments', label: '环境资源', icon: Server, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3 },
   { id: 'code-resources', label: '代码资源', icon: GitBranch, area: 'console', group: 'resources', legacyGroup: 'resource', minLevel: 3 },
   // L1-only (minLevel 3): the Controller's A2 chain 403s L2 (Matrix token)
   // reads on managers, and the humans list exposes sensitive fields
