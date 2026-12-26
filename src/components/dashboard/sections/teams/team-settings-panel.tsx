@@ -53,6 +53,7 @@ import { TeamMembersPanel } from './team-members-panel';
 import { TeamUsersPanel } from './team-users-panel';
 import { TeamSkillsPanel } from './team-skills-panel';
 import { CodeResourcesSection } from '../code-resources-section';
+import { TeamEnvironmentsPanel } from './team-environments-panel';
 import {
   buildBasicDraft,
   buildBasicUpdate,
@@ -135,7 +136,10 @@ export function TeamSettingsPanel({
 }: TeamSettingsPanelProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const canManageCodeResources = userLevel >= 3;
-  const initial = initialTab && ['basic', 'users', 'agents', ...(canManageCodeResources ? ['code-resources'] : [])].includes(initialTab) ? initialTab : 'basic';
+  const canManageEnvironments = userLevel >= 3;
+  const tabColumns = 3 + (canManageCodeResources ? 1 : 0) + (canManageEnvironments ? 1 : 0);
+  const tabGridClass = tabColumns >= 5 ? 'grid-cols-5' : tabColumns === 4 ? 'grid-cols-4' : 'grid-cols-3';
+  const initial = initialTab && ['basic', 'users', 'agents', ...(canManageCodeResources ? ['code-resources'] : []), ...(canManageEnvironments ? ['environments'] : [])].includes(initialTab) ? initialTab : 'basic';
   const teamAgentNames = Array.from(new Set([team.leaderName, ...(team.workerNames ?? [])].filter((name): name is string => Boolean(name))));
   const [tab, setTab] = useState(initial);
   const [visitedTabs, setVisitedTabs] = useState(() => new Set([initial]));
@@ -282,11 +286,12 @@ export function TeamSettingsPanel({
         setVisitedTabs((previous) => new Set([...previous, next]));
       }} className="min-h-0 flex-1 gap-0">
         {chrome === 'full' && <div className="shrink-0 border-b px-4 py-3">
-          <TabsList aria-label="团队编辑" className={`grid h-10 w-full max-w-xl ${canManageCodeResources ? 'grid-cols-4' : 'grid-cols-3'}`}>
+          <TabsList aria-label="团队编辑" className={`grid h-10 w-full max-w-2xl ${tabGridClass}`}>
             <TabsTrigger value="basic">基本信息</TabsTrigger>
             <TabsTrigger value="users">成员管理 <span className="text-xs text-muted-foreground">{humanNames.size}</span></TabsTrigger>
             <TabsTrigger value="agents">Agent 管理 <span className="text-xs text-muted-foreground">{agentCount}</span></TabsTrigger>
             {canManageCodeResources && <TabsTrigger value="code-resources">代码资源</TabsTrigger>}
+            {canManageEnvironments && <TabsTrigger value="environments">环境资源</TabsTrigger>}
           </TabsList>
         </div>}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
@@ -536,6 +541,11 @@ export function TeamSettingsPanel({
           {canManageCodeResources && visitedTabs.has('code-resources') && <TabsContent value="code-resources" forceMount hidden={tab !== 'code-resources'} className="m-0 space-y-4">
             <div><h3 className="text-sm font-medium">代码资源</h3><p className="mt-1 text-xs text-muted-foreground">为本团队成员登记代码仓库并配置各 Agent 的读写权限。</p></div>
             <CodeResourcesSection fixedTeam={team.name} agentNames={teamAgentNames} />
+          </TabsContent>}
+
+          {canManageEnvironments && visitedTabs.has('environments') && <TabsContent value="environments" forceMount hidden={tab !== 'environments'} className="m-0 space-y-4">
+            <div><h3 className="text-sm font-medium">环境资源</h3><p className="mt-1 text-xs text-muted-foreground">为本团队设置默认 SSH 环境；团队内所有 Agent 默认可用（与 Agent 自身额外关联取并集）。环境定义在「资产中心 → 环境资源」维护。</p></div>
+            <TeamEnvironmentsPanel teamName={team.name} />
           </TabsContent>}
         </div>
       </Tabs>

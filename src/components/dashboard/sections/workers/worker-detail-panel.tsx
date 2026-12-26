@@ -53,6 +53,7 @@ import { WorkerEditDialog, type WorkerEditForm } from './worker-edit-dialog';
 import { WorkerPluginsCard } from './worker-plugins-card';
 import { WorkerChatsPanel } from './worker-chats-panel';
 import { WorkerCodeResourcesPanel } from './worker-code-resources-panel';
+import { WorkerEnvironmentsPanel } from './worker-environments-panel';
 import { WorkerSkillAssign } from './worker-skill-assign';
 import { WorkerSkillUploadDialog } from './worker-skill-upload-dialog';
 import { WorkerWorkspaceFilesPanel } from './worker-workspace-files-panel';
@@ -377,6 +378,14 @@ export function WorkerDetailPanel({
       ),
     },
     ...(userLevel >= 3 ? [{
+      id: 'environments',
+      title: '环境资源',
+      desc: '团队默认与额外 SSH 环境关联',
+      render: () => (
+        <WorkerEnvironmentsPanel key={`environments-${view.name}`} workerName={view.name} />
+      ),
+    }] : []),
+    ...(userLevel >= 3 ? [{
       id: 'code-resources',
       title: '代码资源',
       desc: '可访问仓库与读写权限',
@@ -448,7 +457,7 @@ export function WorkerDetailPanel({
     id: 'prompts', title: '提示词', desc: 'AGENTS.md',
     render: () => <AgentPromptEditor key={view.name} kind="workers" name={view.name} />,
   });
-  const tabIds = ['prompts', 'mcp', 'skills', 'code-resources', 'environment', 'runtime', 'workspace-files', 'chats'];
+  const tabIds = ['prompts', 'mcp', 'skills', 'environments', 'code-resources', 'environment', 'runtime', 'workspace-files', 'chats'];
   const tabCards = tabIds.flatMap((id) => resourceCards.filter((card) => card.id === id));
   const advancedCards = resourceCards.filter((card) => !tabIds.includes(card.id));
 

@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { SectionHeader } from '@/components/dashboard/section-header';
-import { agentteamsApi } from '@/lib/agentteams-api';
 import { toast } from 'sonner';
 
 type ProxySpec = { type?: string; url?: string; host?: string; port?: number; user?: string };
@@ -23,12 +22,6 @@ interface EnvItem {
   tags?: string[];
   teamDefault?: boolean;
   status?: EnvStatus;
-}
-interface WorkerLite {
-  name: string;
-  model?: string;
-  runtime?: string;
-  phase?: string;
 }
 
 interface Draft {
@@ -48,10 +41,10 @@ interface Draft {
   proxyUser: string;
 }
 
-function emptyDraft(teamName: string): Draft {
+function emptyDraft(): Draft {
   return {
     name: '',
-    teamName,
+    teamName: 'super-ops-admin',
     displayName: '',
     description: '',
     host: '',
@@ -104,101 +97,28 @@ async function apiJson(url: string, init?: RequestInit): Promise<{ ok: boolean; 
 
 export function EnvironmentsSection() {
   const [envs, setEnvs] = useState<EnvItem[]>([]);
-  const [workers, setWorkers] = useState<WorkerLite[]>([]);
-  const [teams, setTeams] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState(false);
   const [testing, setTesting] = useState('');
-  const [selectedTeam, setSelectedTeam] = useState('');
-  const [teamRefs, setTeamRefs] = useState<string[]>([]);
-  const [teamDirty, setTeamDirty] = useState(false);
-  const [selectedWorker, setSelectedWorker] = useState('');
-  const [workerRefs, setWorkerRefs] = useState<string[]>([]);
-  const [workerTeam, setWorkerTeam] = useState('');
-  const [workerTeamRefs, setWorkerTeamRefs] = useState<string[]>([]);
-  const [workerEffective, setWorkerEffective] = useState<string[]>([]);
-  const [refsDirty, setRefsDirty] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const envRes = await apiJson('/api/agentteams/environments');
       if (!envRes.ok) throw new Error(String(envRes.data.error || `HTTP ${envRes.status}`));
-      const envList = ((envRes.data.environments as EnvItem[]) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
-      setEnvs(envList);
-      let wl: WorkerLite[] = [];
-      try {
-        const list = await agentteamsApi.listWorkers();
-        wl = (list || []).map((w) => ({
-          name: w.name,
-          model: w.model ? String(w.model) : undefined,
-          runtime: w.runtime,
-          phase: w.phase,
-        }));
-      } catch {
-        wl = [];
-      }
-      setWorkers(wl);
-      let tl: string[] = [];
-      try {
-        const tlist = await agentteamsApi.listTeams();
-        tl = (tlist || []).map((t) => t.name).filter(Boolean).sort();
-      } catch {
-        tl = [];
-      }
-      setTeams(tl);
-      if (!selectedTeam && tl.length) {
-        setSelectedTeam(tl.includes('super-ops-admin') ? 'super-ops-admin' : tl[0]);
-      }
-      if (!selectedWorker && wl.length) {
-        const preferred = wl.find((w) => w.name === 'super-ops') || wl[0];
-        setSelectedWorker(preferred.name);
-      }
+      setEnvs(((envRes.data.environments as EnvItem[]) || []).slice().sort((a, b) => a.name.localeCompare(b.name)));
     } catch (error) {
       toast.error(`加载环境资源失败: ${String(error)}`);
     } finally {
       setLoading(false);
-    }
-  }, [selectedTeam, selectedWorker]);
-
-  const loadTeamRefs = useCallback(async (team: string) => {
-    if (!team) return;
-    const r = await apiJson(`/api/agentteams/teams/${encodeURIComponent(team)}/environments`);
-    if (r.ok) {
-      setTeamRefs(((r.data.refs as string[]) || []).slice());
-      setTeamDirty(false);
-    } else {
-      toast.error(`读取团队默认环境失败: ${String(r.data.error || r.status)}`);
-    }
-  }, []);
-
-  const loadWorkerRefs = useCallback(async (worker: string) => {
-    if (!worker) return;
-    const r = await apiJson(`/api/agentteams/workers/${encodeURIComponent(worker)}/environments`);
-    if (r.ok) {
-      setWorkerRefs(((r.data.refs as string[]) || []).slice());
-      setWorkerTeam(String(r.data.team || ''));
-      setWorkerTeamRefs(((r.data.teamRefs as string[]) || []).slice());
-      setWorkerEffective(((r.data.effective as string[]) || []).slice());
-      setRefsDirty(false);
-    } else {
-      toast.error(`读取 Agent 关联失败: ${String(r.data.error || r.status)}`);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    void loadTeamRefs(selectedTeam);
-  }, [selectedTeam, loadTeamRefs]);
-
-  useEffect(() => {
-    void loadWorkerRefs(selectedWorker);
-  }, [selectedWorker, loadWorkerRefs]);
 
   const saveDraft = async () => {
     if (!draft) return;
@@ -241,7 +161,7 @@ export function EnvironmentsSection() {
           })
         : await apiJson('/api/agentteams/environments', { method: 'POST', body: JSON.stringify(payload) });
       if (!r.ok) throw new Error(String(r.data.error || `HTTP ${r.status}`));
-      toast.success(editing ? '环境已更新' : '环境已创建（加入团队默认或关联到 Agent 后才会暴露给 ssh-broker）');
+      toast.success(editing ? '环境已更新' : '环境已创建（可在「团队设置 → 环境资源」设为团队默认，或在「Agent → 环境资源」额外关联）');
       setDraft(null);
       setEditing(false);
       await load();
@@ -258,8 +178,6 @@ export function EnvironmentsSection() {
     if (r.ok) {
       toast.success(`已删除 ${name}`);
       await load();
-      if (selectedWorker) await loadWorkerRefs(selectedWorker);
-      if (selectedTeam) await loadTeamRefs(selectedTeam);
     } else {
       toast.error(`删除失败: ${String(r.data.error || r.status)}`);
     }
@@ -285,66 +203,15 @@ export function EnvironmentsSection() {
     }
   };
 
-  const toggleTeamRef = (name: string) => {
-    setTeamDirty(true);
-    setTeamRefs((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]));
-  };
-
-  const saveTeamRefs = async () => {
-    if (!selectedTeam) return;
-    setSaving(true);
-    try {
-      const r = await apiJson(`/api/agentteams/teams/${encodeURIComponent(selectedTeam)}/environments`, {
-        method: 'PUT',
-        body: JSON.stringify({ refs: teamRefs }),
-      });
-      if (!r.ok) throw new Error(String(r.data.error || `HTTP ${r.status}`));
-      toast.success(`已更新团队「${selectedTeam}」默认环境（${teamRefs.length} 个）`);
-      setTeamDirty(false);
-      await load();
-      if (selectedWorker) await loadWorkerRefs(selectedWorker);
-    } catch (error) {
-      toast.error(`保存团队默认失败: ${String(error)}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const toggleWorkerRef = (name: string) => {
-    setRefsDirty(true);
-    setWorkerRefs((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]));
-  };
-
-  const saveWorkerRefs = async () => {
-    if (!selectedWorker) return;
-    setSaving(true);
-    try {
-      const r = await apiJson(`/api/agentteams/workers/${encodeURIComponent(selectedWorker)}/environments`, {
-        method: 'PUT',
-        body: JSON.stringify({ refs: workerRefs }),
-      });
-      if (!r.ok) throw new Error(String(r.data.error || `HTTP ${r.status}`));
-      toast.success(`已更新 ${selectedWorker} 的环境关联（有效 ${new Set([...workerTeamRefs, ...workerRefs]).size} 个）`);
-      await loadWorkerRefs(selectedWorker);
-      await load();
-    } catch (error) {
-      toast.error(`保存关联失败: ${String(error)}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const setField = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((cur) => (cur ? { ...cur, [key]: value } : cur));
   };
-
-  const teamEnvChoices = envs.filter((e) => e.teamName === selectedTeam);
 
   return (
     <div className="space-y-4">
       <SectionHeader
         title="环境资源"
-        description="团队级 SSH 环境资源（Environment CR）：配置主机、端口、登录用户与凭据、网络代理（直连 / 杭州 443 隧道 / SSH 跳板）。团队可设置默认环境（该团队所有 Agent 可用），Agent 可再额外关联；每个 Agent 的 SSH 工具只能看到其有效环境集合。凭据只写不读。"
+        description="团队级 SSH 环境定义（Environment CR）：单个主机的 IP/端口/登录用户、凭据（私钥或密码）与网络代理（直连 / 杭州 443 隧道 / SSH 跳板），环境按 主机+端口+用户名 唯一。实际 SSH 执行由 ssh-broker MCP 提供；团队默认环境在「团队设置 → 环境资源」配置，Agent 额外关联在「Agent → 环境资源」配置。凭据只写不读。"
         isRefreshing={loading}
         onRefresh={() => void load()}
         actions={
@@ -352,7 +219,7 @@ export function EnvironmentsSection() {
             size="sm"
             onClick={() => {
               setEditing(false);
-              setDraft(emptyDraft(selectedTeam || 'super-ops-admin'));
+              setDraft(emptyDraft());
             }}
           >
             新建环境
@@ -367,7 +234,7 @@ export function EnvironmentsSection() {
             <div className="grid gap-3 md:grid-cols-2">
               <label className="text-xs">
                 <span className="text-muted-foreground">名称（字母数字-_，唯一）</span>
-                <Input value={draft.name} disabled={editing} onChange={(e) => setField('name', e.target.value)} placeholder="例如 a3-physical" />
+                <Input value={draft.name} disabled={editing} onChange={(e) => setField('name', e.target.value)} placeholder="例如 199-211-4-2" />
               </label>
               <label className="text-xs">
                 <span className="text-muted-foreground">所属团队（Team 名）</span>
@@ -554,101 +421,6 @@ export function EnvironmentsSection() {
               </table>
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="space-y-3 pt-4">
-          <div className="text-sm font-medium">团队默认环境</div>
-          <p className="text-xs text-muted-foreground">
-            写入 Team.spec.environmentRefs：该团队的所有 Agent 默认都能使用这些环境（与 Agent 自身额外关联取并集）。
-          </p>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs">
-              <span className="text-muted-foreground">团队</span>
-              <select
-                className="mt-1 h-9 min-w-[180px] rounded-md border border-input bg-transparent px-2 text-sm"
-                value={selectedTeam}
-                onChange={(e) => setSelectedTeam(e.target.value)}
-              >
-                {teams.length === 0 ? <option value="">（无）</option> : null}
-                {teams.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button size="sm" disabled={saving || !selectedTeam || !teamDirty} onClick={() => void saveTeamRefs()}>
-              {saving ? '保存中…' : '保存团队默认'}
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              已选 {teamRefs.length} 个 / 团队环境 {teamEnvChoices.length} 个
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {teamEnvChoices.map((env) => (
-              <label key={env.name} className="flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={teamRefs.includes(env.name)} onChange={() => toggleTeamRef(env.name)} />
-                <span>{env.name}</span>
-              </label>
-            ))}
-            {teamEnvChoices.length === 0 ? <span className="text-xs text-muted-foreground">该团队暂无环境资源</span> : null}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="space-y-3 pt-4">
-          <div className="text-sm font-medium">Agent 关联环境（额外）</div>
-          <p className="text-xs text-muted-foreground">
-            选择 Agent 并勾选它额外可用的环境。团队默认环境已自动生效（灰显勾选），Agent 有效环境 = 团队默认 ∪ 本 Agent 关联；ssh-broker 按每个 Agent 的有效集合做隔离。
-          </p>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs">
-              <span className="text-muted-foreground">Agent</span>
-              <select
-                className="mt-1 h-9 min-w-[180px] rounded-md border border-input bg-transparent px-2 text-sm"
-                value={selectedWorker}
-                onChange={(e) => setSelectedWorker(e.target.value)}
-              >
-                {workers.length === 0 ? <option value="">（无）</option> : null}
-                {workers.map((w) => (
-                  <option key={w.name} value={w.name}>
-                    {w.name}
-                    {w.model ? ` · ${String(w.model)}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button size="sm" disabled={saving || !selectedWorker || !refsDirty} onClick={() => void saveWorkerRefs()}>
-              {saving ? '保存中…' : '保存 Agent 关联'}
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              {workerTeam ? `团队 ${workerTeam} · ` : ''}团队默认 {workerTeamRefs.length} 个 · 额外 {workerRefs.length} 个 · 有效 {workerEffective.length} 个
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {envs.map((env) => {
-              const fromTeam = workerTeamRefs.includes(env.name);
-              return (
-                <label key={env.name} className="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={fromTeam || workerRefs.includes(env.name)}
-                    disabled={fromTeam}
-                    onChange={() => toggleWorkerRef(env.name)}
-                  />
-                  <span>
-                    {env.name}
-                    <span className="text-muted-foreground">（{env.teamName}）</span>
-                    {fromTeam ? <span className="ml-1 rounded bg-muted px-1 text-[10px]">团队默认</span> : null}
-                  </span>
-                </label>
-              );
-            })}
-            {envs.length === 0 ? <span className="text-xs text-muted-foreground">暂无环境可选</span> : null}
-          </div>
         </CardContent>
       </Card>
     </div>
