@@ -35,6 +35,40 @@ export interface WorkerMcpServer {
   approvals?: { tools: '*'; mode: 'allow' | 'ask' };
 }
 
+/** Controller-owned WeKnora binding for a Worker or Team. */
+export interface KnowledgeStatus {
+  team?: string;
+  tenantId?: number;
+  tenantName?: string;
+  knowledgeBaseId?: string;
+  knowledgeBaseName?: string;
+  endpointId?: string;
+  endpointName?: string;
+  mcpUrl?: string;
+  secretName?: string;
+  ready?: boolean;
+  message?: string;
+}
+
+export interface TeamKnowledgeBase {
+  id: string;
+  name: string;
+  description?: string;
+  isTeamKnowledgeBase?: boolean;
+}
+
+export interface TeamKnowledgeBasesResponse {
+  knowledgeBases: TeamKnowledgeBase[];
+  total: number;
+}
+
+export interface TeamKnowledgeDocumentResult {
+  knowledgeId: string;
+  title?: string;
+  fileName?: string;
+  parseStatus?: string;
+}
+
 export type WorkerRuntime = 'openclaw' | 'copaw' | 'hermes' | 'openhuman' | 'qwenpaw' | 'deepseek-harness' | 'codex' | 'claudecode';
 export type TeamPhase = 'Pending' | 'Active' | 'Degraded' | 'Failed';
 export type HumanPhase = 'Pending' | 'Active' | 'Failed';
@@ -97,6 +131,10 @@ export interface WorkerResponse extends LlmTuningFields {
   skills?: string[];
   agents?: string;
   mcpServers?: WorkerMcpServer[];
+  /** Extra WeKnora knowledge bases in the team tenant attached to this Worker. */
+  knowledgeBaseIds?: string[];
+  /** Controller-owned team knowledge binding. */
+  knowledge?: KnowledgeStatus;
   version?: string;
   /** ISO8601 time when the worker entered the current phase (optional, backend vNext). */
   stateStartedAt?: string;
@@ -724,6 +762,7 @@ export interface CreateWorkerRequest {
   agents?: string;
   skills?: string[];
   mcpServers?: WorkerMcpServer[];
+  knowledgeBaseIds?: string[];
   package?: string;
   state?: WorkerState;
   containerManaged?: boolean;
@@ -744,6 +783,7 @@ export interface UpdateWorkerRequest extends LlmTuningFields {
   agents?: string;
   skills?: string[];
   mcpServers?: WorkerMcpServer[];
+  knowledgeBaseIds?: string[];
   package?: string;
   state?: WorkerState;
   containerManaged?: boolean;
@@ -1455,6 +1495,25 @@ export const agentteamsApi = {
   },
 
   getTeam: (name: string) => proxyRequest<TeamResponse>(`/teams/${encodeURIComponent(name)}`),
+
+  listTeamKnowledgeBases: (team: string) =>
+    proxyRequest<TeamKnowledgeBasesResponse>(`/teams/${encodeURIComponent(team)}/knowledge-bases`),
+
+  createTeamKnowledgeBase: (team: string, data: { name: string; description?: string }) =>
+    proxyRequest<TeamKnowledgeBase>(`/teams/${encodeURIComponent(team)}/knowledge-bases`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  uploadTeamKnowledgeDocument: async (team: string, knowledgeBaseId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('fileName', file.name);
+    return proxyRequest<TeamKnowledgeDocumentResult>(
+      `/teams/${encodeURIComponent(team)}/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents`,
+      { method: 'POST', body: form },
+    );
+  },
 
   /**
    * Team attention inbox (upstream #1503, read-only).

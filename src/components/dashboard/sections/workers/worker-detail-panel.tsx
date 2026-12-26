@@ -49,6 +49,7 @@ import { WorkerCodingCliPanel } from './worker-coding-cli-panel';
 import { WorkerEnvCard } from './worker-env-card';
 import { WorkerHeartbeatControl } from './worker-heartbeat-control';
 import { WorkerMcpPanel } from './worker-mcp-panel';
+import { WorkerKnowledgePanel } from './worker-knowledge-panel';
 import { WorkerEditDialog, type WorkerEditForm } from './worker-edit-dialog';
 import { WorkerPluginsCard } from './worker-plugins-card';
 import { WorkerChatsPanel } from './worker-chats-panel';
@@ -325,6 +326,27 @@ export function WorkerDetailPanel({
             }}
           />
         ),
+    },
+    {
+      id: 'knowledge',
+      title: '知识库',
+      desc: view.knowledge?.ready
+        ? `WeKnora 团队库 · ${view.knowledgeBaseIds?.length ?? 0} 个外部库`
+        : 'WeKnora 团队知识库',
+      render: () => (
+        <WorkerKnowledgePanel
+          key={`knowledge-${view.name}`}
+          worker={view}
+          workerName={view.name}
+          workerTeam={view.team || undefined}
+          canEdit={userLevel >= 3}
+          onChanged={() => {
+            invalidateWorkerDetail(view.name);
+            void refreshDetail(true);
+            onChanged?.();
+          }}
+        />
+      ),
     },
     {
       id: 'skills',
