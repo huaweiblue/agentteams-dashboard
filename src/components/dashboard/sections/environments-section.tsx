@@ -15,7 +15,7 @@ interface EnvItem {
   teamName: string;
   displayName?: string;
   description?: string;
-  hosts: string[];
+  host: string;
   port: number;
   user: string;
   auth: { type: string; hasSecret?: boolean };
@@ -36,7 +36,7 @@ interface Draft {
   teamName: string;
   displayName: string;
   description: string;
-  hosts: string;
+  host: string;
   port: string;
   user: string;
   authType: 'key' | 'password';
@@ -54,7 +54,7 @@ function emptyDraft(teamName: string): Draft {
     teamName,
     displayName: '',
     description: '',
-    hosts: '',
+    host: '',
     port: '22',
     user: 'root',
     authType: 'key',
@@ -74,7 +74,7 @@ function draftFrom(env: EnvItem): Draft {
     teamName: env.teamName || '',
     displayName: env.displayName || '',
     description: env.description || '',
-    hosts: (env.hosts || []).join(', '),
+    host: env.host || '',
     port: String(env.port || 22),
     user: env.user || '',
     authType: (env.auth?.type as 'key' | 'password') || 'key',
@@ -202,11 +202,8 @@ export function EnvironmentsSection() {
 
   const saveDraft = async () => {
     if (!draft) return;
-    const hosts = draft.hosts
-      .split(/[\s,，]+/)
-      .map((h) => h.trim())
-      .filter(Boolean);
-    if (!draft.name.trim() || !draft.teamName.trim() || !hosts.length || !draft.user.trim()) {
+    const host = draft.host.trim();
+    if (!draft.name.trim() || !draft.teamName.trim() || !host || !draft.user.trim()) {
       toast.error('名称、团队、主机、用户为必填');
       return;
     }
@@ -219,7 +216,7 @@ export function EnvironmentsSection() {
       teamName: draft.teamName.trim(),
       displayName: draft.displayName.trim(),
       description: draft.description.trim(),
-      hosts,
+      host,
       port: Number(draft.port) || 22,
       user: draft.user.trim(),
       auth: { type: draft.authType, ...(draft.credential.trim() ? { value: draft.credential } : {}) },
@@ -385,14 +382,8 @@ export function EnvironmentsSection() {
                 <Input value={draft.description} onChange={(e) => setField('description', e.target.value)} />
               </label>
               <label className="text-xs md:col-span-2">
-                <span className="text-muted-foreground">主机列表（IP/主机名，逗号或换行分隔；需 Agent/broker 网络可达）</span>
-                <textarea
-                  className="mt-1 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none"
-                  rows={2}
-                  value={draft.hosts}
-                  onChange={(e) => setField('hosts', e.target.value)}
-                  placeholder="199.211.4.2, 199.211.4.3"
-                />
+                <span className="text-muted-foreground">主机（单个 IP/主机名；环境按 主机+端口+用户名 唯一，需 Agent/broker 网络可达）</span>
+                <Input value={draft.host} onChange={(e) => setField('host', e.target.value)} placeholder="199.211.4.2" />
               </label>
               <label className="text-xs">
                 <span className="text-muted-foreground">端口</span>
@@ -512,7 +503,7 @@ export function EnvironmentsSection() {
                         </td>
                         <td className="py-2 pr-3">{env.teamName}</td>
                         <td className="py-2 pr-3">
-                          <div className="max-w-[260px] break-all">{(env.hosts || []).join(', ')}</div>
+                          <div className="break-all">{env.host || '-'}</div>
                           <div className="text-muted-foreground">
                             :{env.port} · {env.user}
                           </div>
