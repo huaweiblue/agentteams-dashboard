@@ -1,25 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceLevelOnlyRbac } from '@/lib/server-auth';
+import { sanitize } from '../sanitize';
 
 export const dynamic = 'force-dynamic';
 
 function brokerBase() {
   return (process.env.GIT_RESOURCE_BROKER_URL || 'http://git-resource-broker.git-resource.svc.cluster.local:8080').replace(/\/+$/, '');
-}
-
-function sanitize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sanitize);
-  if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
-    if (key === 'secret_name') continue;
-    if (key === 'agents') {
-      out.agent_names = raw && typeof raw === 'object' ? Object.keys(raw as Record<string, unknown>) : [];
-      continue;
-    }
-    out[key] = sanitize(raw);
-  }
-  return out;
 }
 
 async function handle(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
