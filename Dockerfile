@@ -56,7 +56,13 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 
 ARG NEXT_PUBLIC_BASE_PATH=
+ARG DASHBOARD_BUILD_ID=
+ARG SOURCE_REPOSITORY=https://github.com/huaweiblue/agentteams-dashboard
+ARG SOURCE_REVISION=unknown
 LABEL io.agentteams.dashboard-base-path=${NEXT_PUBLIC_BASE_PATH}
+LABEL org.opencontainers.image.source="${SOURCE_REPOSITORY}" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}"
+LABEL io.agentteams.dashboard-build-id="${DASHBOARD_BUILD_ID}"
 
 ENV NODE_ENV=production
 ENV PORT=3000
