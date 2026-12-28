@@ -43,6 +43,9 @@ type CodeResourcesSectionProps = {
 const base = '/api/agentteams/code-resources';
 // 镜像仓库在 Gitea 中创建/管理；Dashboard 只负责纳管展示、团队关联与 Agent 权限。
 const giteaBase = (process.env.NEXT_PUBLIC_GITEA_URL || 'https://gitea.huawei.blue').replace(/\/+$/, '');
+// Keep the default prop referentially stable: a fresh [] each render would
+// rebuild loadTeam/refresh and re-trigger the load effect in an endless loop.
+const EMPTY_AGENT_NAMES: string[] = [];
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${base}${path}`, {
@@ -89,7 +92,7 @@ function matches(repo: CodeRepo, query: string) {
     .some((value) => (value || '').toLowerCase().includes(q));
 }
 
-export function CodeResourcesSection({ fixedTeam, agentNames = [] }: CodeResourcesSectionProps = {}) {
+export function CodeResourcesSection({ fixedTeam, agentNames = EMPTY_AGENT_NAMES }: CodeResourcesSectionProps = {}) {
   const [catalog, setCatalog] = useState<CodeRepo[]>([]);
   const [detail, setDetail] = useState<TeamDetail | null>(null);
   const [permissions, setPermissions] = useState<Record<string, string>>({});
