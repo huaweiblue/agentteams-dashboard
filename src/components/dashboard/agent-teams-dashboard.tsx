@@ -123,7 +123,7 @@ export const pageDescriptions: Record<string, string> = {
   'team-agents': '查看团队成员、协作关系与配置。',
   workers: '管理 Agent，查看运行状态和配置。',
   environments: '管理团队级 SSH 环境资源，并在 Agent 设置中关联 1..n 个环境。',
-  'code-resources': '统一管理项目代码仓库、镜像状态与 Agent 读写权限。',
+  'code-resources': '同步 Gitea 镜像仓库纳管状态，管理团队关联与 Agent 读写权限。',
   humans: '管理工作区用户、权限和协作账号。',
   teams: '查看团队成员、协作关系与配置。',
   'platform-assistant-settings': '配置平台助手的模型、提示词、技能与运行参数。',

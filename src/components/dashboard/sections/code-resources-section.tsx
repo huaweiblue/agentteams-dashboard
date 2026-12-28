@@ -41,6 +41,8 @@ type CodeResourcesSectionProps = {
 };
 
 const base = '/api/agentteams/code-resources';
+// 镜像仓库在 Gitea 中创建/管理；Dashboard 只负责纳管展示、团队关联与 Agent 权限。
+const giteaBase = (process.env.NEXT_PUBLIC_GITEA_URL || 'https://gitea.huawei.blue').replace(/\/+$/, '');
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${base}${path}`, {
@@ -96,10 +98,8 @@ export function CodeResourcesSection({ fixedTeam, agentNames = [] }: CodeResourc
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
-  const [showAdd, setShowAdd] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [linkSearch, setLinkSearch] = useState('');
-  const [newRepo, setNewRepo] = useState({ alias: '', provider: 'gitcode', source: '', local: '' });
 
   const teamRepos = fixedTeam ? detail?.repos || [] : [];
   const visibleRepos = fixedTeam ? teamRepos.filter((repo) => matches(repo, search)) : catalog.filter((repo) => matches(repo, search));
@@ -188,27 +188,19 @@ export function CodeResourcesSection({ fixedTeam, agentNames = [] }: CodeResourc
     }
   }
 
-  async function addRepo(event: React.FormEvent) {
-    event.preventDefault();
-    if (!newRepo.alias.trim() || !newRepo.source.trim()) {
-      setError('请填写仓库别名和上游 owner/repo');
-      return;
-    }
-    await action('add', async () => {
-      const result = await api<{ hook_status?: string; hook_note?: string }>('/repos', {
+  async function syncFromGitea() {
+    await action('sync-gitea', async () => {
+      const result = await api<{ total?: number; created?: string[]; updated?: string[]; skipped?: Array<{ local?: string; reason?: string }> }>('/repos/sync-from-gitea', {
         method: 'POST',
-        body: JSON.stringify({
-          alias: newRepo.alias.trim(),
-          provider: newRepo.provider,
-          source: newRepo.source.trim(),
-          local: newRepo.local.trim() || undefined,
-          create_mirror: true,
-          create_hook: true,
-        }),
+        body: JSON.stringify({}),
       });
-      setNewRepo({ alias: '', provider: 'gitcode', source: '', local: '' });
-      setShowAdd(false);
-      return `代码资源已添加；Webhook 状态：${result.hook_status || '未知'}${result.hook_note ? `（${result.hook_note}）` : ''}。镜像同步可能需要几十秒。`;
+      const created = result.created || [];
+      const updated = result.updated || [];
+      const skipped = result.skipped || [];
+      const parts = [`Gitea 只读镜像 ${result.total ?? created.length + updated.length + skipped.length} 个：新增 ${created.length}，更新 ${updated.length}，跳过 ${skipped.length}`];
+      if (created.length) parts.push(`新增：${created.join('、')}`);
+      if (skipped.length) parts.push(`跳过：${skipped.slice(0, 3).map((item) => `${item.local || '?'}（${item.reason || '未知原因'}）`).join('；')}${skipped.length > 3 ? ' 等' : ''}`);
+      return `${parts.join('；')}。`;
     });
   }
 
@@ -263,8 +255,8 @@ export function CodeResourcesSection({ fixedTeam, agentNames = [] }: CodeResourc
       <SectionHeader
         title={fixedTeam ? `团队代码资源 · ${detail?.repos?.length ?? 0}` : `代码资源资产 · ${visibleRepos.length}`}
         description={fixedTeam
-          ? '只显示本团队关联的仓库。这里管理 Agent 的 read/write 权限；仓库接入、同步和 Webhook 在资产中心统一管理。'
-          : '资产中心统一接入 GitCode / GitHub / Gitee 仓库，镜像到本地 Gitea；团队只按需关联并配置权限，读取走本地镜像，写操作只通过上游 PR。'}
+          ? '只显示本团队关联的仓库。这里管理 Agent 的 read/write 权限；仓库接入、镜像与 Webhook 在资产中心统一管理。'
+          : '仓库镜像在 Gitea 中创建与同步（只读 mirror），这里“从 Gitea 同步”按 Gitea 现状纳管并展示；团队按需关联并配置权限，读取走本地镜像，写操作只通过上游 PR。'}
         onRefresh={() => void refresh()}
         isRefreshing={loading}
         meta={(
@@ -278,43 +270,18 @@ export function CodeResourcesSection({ fixedTeam, agentNames = [] }: CodeResourc
         )}
         actions={fixedTeam
           ? <Button size="sm" variant="outline" onClick={() => (showLink ? setShowLink(false) : void loadLinkCandidates())}>{showLink ? '收起关联' : '关联代码资源'}</Button>
-          : <Button size="sm" variant="outline" onClick={() => setShowAdd((value) => !value)}>{showAdd ? '收起添加' : '添加代码资源'}</Button>}
+          : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => void syncFromGitea()} disabled={busy === 'sync-gitea'}>{busy === 'sync-gitea' ? '同步中…' : '从 Gitea 同步'}</Button>
+              <Button size="sm" variant="ghost" asChild>
+                <a href={`${giteaBase}/repo/migrate`} target="_blank" rel="noreferrer">去 Gitea 新建镜像 ↗</a>
+              </Button>
+            </div>
+          )}
       />
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">{notice}</p>}
-
-      {!fixedTeam && showAdd && (
-        <Card>
-          <CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-            <label className="space-y-1 text-xs text-muted-foreground">
-              别名
-              <Input value={newRepo.alias} onChange={(event) => setNewRepo({ ...newRepo, alias: event.target.value })} placeholder="aidd-platform" className="mt-1" />
-            </label>
-            <label className="space-y-1 text-xs text-muted-foreground">
-              来源
-              <select value={newRepo.provider} onChange={(event) => setNewRepo({ ...newRepo, provider: event.target.value })} className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm">
-                <option value="gitcode">GitCode</option>
-                <option value="github">GitHub</option>
-                <option value="gitee">Gitee</option>
-              </select>
-            </label>
-            <label className="space-y-1 text-xs text-muted-foreground">
-              上游 owner/repo
-              <Input value={newRepo.source} onChange={(event) => setNewRepo({ ...newRepo, source: event.target.value })} placeholder="AECG/aidd-platform" className="mt-1" />
-            </label>
-            <label className="space-y-1 text-xs text-muted-foreground">
-              本地 owner/repo
-              <Input value={newRepo.local} onChange={(event) => setNewRepo({ ...newRepo, local: event.target.value })} placeholder="留空则使用 aecg/别名" className="mt-1" />
-            </label>
-            <div className="flex items-end">
-              <Button type="submit" form="add-code-repo" disabled={busy === 'add'}>{busy === 'add' ? '保存中…' : '保存'}</Button>
-            </div>
-            <form id="add-code-repo" onSubmit={addRepo} className="hidden" />
-            <p className="col-span-full text-xs text-muted-foreground">代码资源为全局资产；接入后可在团队设置中搜索并关联。私有仓库的上游凭据需预先在 broker 的 Kubernetes Secret 中配置；本页面不接收 Token。</p>
-          </CardContent>
-        </Card>
-      )}
 
       {fixedTeam && showLink && (
         <Card>
@@ -361,7 +328,7 @@ export function CodeResourcesSection({ fixedTeam, agentNames = [] }: CodeResourc
           <CardContent className="p-6 text-sm text-muted-foreground">
             {fixedTeam
               ? (search.trim() ? '没有匹配的本团队代码资源。可清空搜索，或点击“关联代码资源”从资产中心添加。' : '本团队还没有关联代码资源。点击“关联代码资源”，搜索资产中心已有仓库并关联。')
-              : (search.trim() ? '没有匹配的代码资源。' : '资产中心还没有代码资源。点击“添加代码资源”接入第一个仓库。')}
+              : (search.trim() ? '没有匹配的代码资源。' : '资产中心还没有纳管代码资源。先在 Gitea 创建只读镜像，再点击“从 Gitea 同步”。')}
           </CardContent>
         </Card>
       )}
@@ -386,7 +353,7 @@ export function CodeResourcesSection({ fixedTeam, agentNames = [] }: CodeResourc
                     <tr key={repo.alias} className="border-b last:border-0 align-top">
                       <td className="px-4 py-3 font-medium">{repo.alias}<div className="mt-1 text-xs text-muted-foreground">{repo.default_branch || '—'}</div></td>
                       <td className="px-4 py-3"><Badge variant="outline">{repo.provider}</Badge><div className="mt-1 break-all text-xs text-muted-foreground">{repo.source}</div></td>
-                      <td className="px-4 py-3"><div className="break-all">{repo.local}</div><Badge variant="outline" className="mt-1 text-xs">{repo.mirror_status || '未知'}</Badge></td>
+                      <td className="px-4 py-3"><div className="break-all"><a href={`${giteaBase}/${repo.local}`} target="_blank" rel="noreferrer" className="underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground">{repo.local} ↗</a></div><Badge variant="outline" className="mt-1 text-xs">{repo.mirror_status || '未知'}</Badge></td>
                       {!fixedTeam && (
                         <td className="px-4 py-3">
                           {(repo.teams || []).length === 0 ? <span className="text-xs text-muted-foreground">未关联</span> : (
