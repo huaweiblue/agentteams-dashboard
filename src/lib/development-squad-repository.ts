@@ -4,7 +4,7 @@ export function developmentSquadNameError(name: string): string | null {
 }
 
 export function developmentSquadRepositorySlug(input: string): string | null {
-  const slug = input.trim().replace(/^https:\/\/github\.com\//i, '').replace(/\/$/, '');
+  const slug = input.trim().replace(/^https:\/\/(?:www\.)?(?:github|gitcode)\.com\//i, '').replace(/\/$/, '');
   if (slug.endsWith('/.') || slug.endsWith('/..')) return null;
   return /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9_.-]+$/.test(slug) ? slug : null;
 }

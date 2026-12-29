@@ -55,6 +55,11 @@ export function DevelopmentSquadDialog({ manifest, open, onOpenChange, onRequest
   const [model, setModel] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const gitcode = manifest.provider === 'gitcode';
+  const providerLabel = gitcode ? 'GitCode' : 'GitHub';
+  const host = gitcode ? 'gitcode.com' : 'github.com';
+  const boundRoles = manifest.mcps[0]?.roles ?? [];
+  const boundWorkers = boundRoles.map(id => `${name.trim()}-${id}`).join('、');
   const nameError = developmentSquadNameError(name.trim());
   const repositorySlug = developmentSquadRepositorySlug(repository);
   const repositoryInvalid = !!repository.trim() && !repositorySlug;
@@ -102,9 +107,9 @@ export function DevelopmentSquadDialog({ manifest, open, onOpenChange, onRequest
                   <Input id={id} value={name} maxLength={10} disabled={pending} onChange={event => setName(event.target.value)} aria-invalid={!!nameError} />
                   <p className="text-xs text-muted-foreground">{nameError || '用作 Agent 名称前缀。'}</p>
                 </> : key === 'repository' ? <>
-                  <Input id={id} value={repository} placeholder="https://github.com/owner/repository" disabled={pending}
+                  <Input id={id} value={repository} placeholder={`https://${host}/owner/repository`} disabled={pending}
                     aria-invalid={repositoryInvalid} onChange={event => setRepository(event.target.value)} />
-                  <p className="text-xs text-muted-foreground">{repositoryInvalid ? '填写 owner/repository，或粘贴 GitHub 仓库链接。' : '支持仓库链接或 owner/repository。'}</p>
+                  <p className="text-xs text-muted-foreground">{repositoryInvalid ? `填写 owner/repository，或粘贴 ${providerLabel} 仓库链接。` : '支持仓库链接或 owner/repository。'}</p>
                 </> : options ? <select id={id} className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                   disabled={pending} value={model} onChange={event => setModel(event.target.value)}>
                   <option value="">使用当前集群默认模型</option>
@@ -126,15 +131,17 @@ export function DevelopmentSquadDialog({ manifest, open, onOpenChange, onRequest
             ))}
           </ul>
           {manifest.provider && <><div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
-            <p className="font-medium text-foreground">GitHub 授权</p>
+            <p className="font-medium text-foreground">{providerLabel} 授权</p>
             <p>优先复用已有授权。缺少授权时，请在 Manager 私聊的安全输入卡片中填写令牌。</p>
-            {repositorySlug && <details>
-              <summary className="cursor-pointer text-foreground">如何创建令牌？</summary>
-              <p>在 GitHub 选择 Only select repositories，仅勾选 {repositorySlug}。读取 Issue 需要 Issues 读权限，提交代码和 PR 还需要 Contents 和 Pull requests 写权限。</p>
-              <a href={createTokenUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline">
-                前往 GitHub 创建 Token <ExternalLink className="size-3.5" aria-hidden="true" />
-              </a>
-            </details>}
+            {gitcode
+              ? <p>阶段一仅授予只读工具：OpenAPI/仓库内容、Issue、Merge Request 只读。开发 Worker 不绑定该连接，写能力由后续写代理审批链路提供。已授权角色：{boundWorkers}。</p>
+              : repositorySlug && <details>
+                <summary className="cursor-pointer text-foreground">如何创建令牌？</summary>
+                <p>在 GitHub 选择 Only select repositories，仅勾选 {repositorySlug}。读取 Issue 需要 Issues 读权限，提交代码和 PR 还需要 Contents 和 Pull requests 写权限。</p>
+                <a href={createTokenUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline">
+                  前往 GitHub 创建 Token <ExternalLink className="size-3.5" aria-hidden="true" />
+                </a>
+              </details>}
           </div>
           <p className="text-xs text-muted-foreground">按当前助手提醒周期检查新 Issue，等你确认后再创建任务。</p></>}
           {pending && <p role="status" className="text-sm text-muted-foreground">正在发送部署请求…</p>}
