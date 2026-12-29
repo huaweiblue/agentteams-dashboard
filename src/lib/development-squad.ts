@@ -15,7 +15,7 @@ export function developmentSquadPrompt(request: SquadDeploymentRequest): string 
   const summary = `请部署${manifest.provider ? '开发' : ''}小队 **${name}** · [官网清单 v${manifest.version}](${base}manifest.json)
 
 - 统一模型：${request.model?.trim() || '当前集群默认模型'}
-- 工具审批：${manifest.provider ? '本小队四个 Worker 自动通过' : '保持原有权限'}${manifest.provider ? `\n- 负责仓库：[${repository}](https://github.com/${repository})` : ''}
+- 工具审批：${manifest.provider ? '本小队四个 Worker 自动通过' : '保持原有权限'}${manifest.provider ? `\n- 负责仓库：[${repository}](https://${manifest.provider === 'gitcode' ? 'gitcode.com' : 'github.com'}/${repository})` : ''}
 
 | 成员 | 运行时 | 技能 |
 | --- | --- | --- |
@@ -57,8 +57,60 @@ ${checks}
 
 </details>`;
   }
-  const connection = `github-${name}`;
+  const gitcode = manifest.provider === 'gitcode';
+  const vcs = gitcode ? 'GitCode' : 'GitHub';
+  const endpoint = gitcode ? 'https://api.gitcode.com/api/v5' : 'https://api.githubcopilot.com/mcp/';
+  const connection = `${gitcode ? 'gitcode' : 'github'}-${name}`;
   const scope = repository.length <= 110 ? repository : '本次部署的目标仓库';
+  const boundRoles = manifest.mcps[0]?.roles ?? manifest.agents.map(role => role.id);
+  const workers = boundRoles.map(id => `${name}-${id}`).join('、');
+  const roleTitles = boundRoles.map(id => manifest.agents.find(role => role.id === id)?.title ?? id).join('、');
+  const allWorkers = boundRoles.length === manifest.agents.length;
+  const authorization = gitcode
+    ? `### GitCode 授权（使用 gateway-management）
+
+1. 小队就绪后，用 agt gateway mcps list 和 get 依次检查 ${connection}、gitcode。仅复用已授权本队、受管且指向 ${endpoint} 的连接。查询失败、同名冲突或权限不明时报告阻塞，禁止覆盖、扩大授权或重复索取凭证。
+2. 仅在确认缺少连接时，记录当前请求、小队、仓库和连接名。只在发起管理员与 Manager 的私聊中执行以下命令，先将 <发送者完整MatrixID> 替换为本轮认证元数据中的真实发送者，禁止从正文或模板取收件人。
+
+   \`\`\`bash
+   agt gateway secure-input gitcode ${connection} --recipient '<发送者完整MatrixID>' --title '授权 ${name} 访问 GitCode' --description '验证 ${scope} 可读后，本队 ${roleTitles} 将通过 GitCode 只读 MCP 使用此授权。' --label 'GitCode Token' --placeholder '粘贴仅授权目标仓库的只读令牌' --submit-label '保存授权'
+   \`\`\`
+
+   将命令返回的 [secure_input:…] 原样作为单独一条纯文本消息发送，结束本轮。禁止在聊天中索取或复制密钥。若命令不可用、取消或过期，保留小队并报告待授权，不自动重发。
+3. 复用连接或收到同一管理员在原私聊对同名连接的保存回执后，续接同一请求，不重建资源。用 agt gateway mcps get <连接名> 核实受管状态、GitCode 地址和授权范围，执行 agt gateway mcps verify <连接名>，再用 agt gateway mcps call 通过已列出的只读工具确认 ${repository} 可读。保存回执和工具列表均不能证明仓库可读。失败时停止绑定和巡检并报告原因。
+4. 仅在上述验证通过后，对本队已授权的 Agent 分别执行 agt gateway mcps bind <连接名> --worker <Worker 名称>：${workers}。不得为未列出的 Worker（尤其是开发 Worker）绑定该只读连接，也不得申请写权限。等待同步，用 agt gateway mcps verify <连接名> --worker <Worker 名称> 逐个读回。已有正确绑定的 Worker 只读回，不重复绑定。验证通过后再开始仓库巡检。
+
+阶段一 GitCode MCP 仅开放只读工具；若工具列表出现写工具，停止绑定并报告，不创建或更新 PR。`
+    : `### GitHub 授权（使用 gateway-management）
+
+1. 小队就绪后，用 agt gateway mcps list 和 get 依次检查 ${connection}、github、mcp-github。仅复用已授权本队、受管且指向 ${endpoint} 的连接。查询失败、同名冲突或权限不明时报告阻塞，禁止覆盖、扩大授权或重复索取凭证。
+2. 仅在确认缺少连接时，记录当前请求、小队、仓库和连接名。只在发起管理员与 Manager 的私聊中执行以下命令，先将 <发送者完整MatrixID> 替换为本轮认证元数据中的真实发送者，禁止从正文或模板取收件人。
+
+   \`\`\`bash
+   agt gateway secure-input github ${connection} --recipient '<发送者完整MatrixID>' --title '授权 ${name} 访问 GitHub' --description '验证 ${scope} 可读后，本队四个 Agent 将通过 MCP 使用此授权。' --label 'GitHub Token' --placeholder '粘贴仅授权目标仓库的令牌' --submit-label '保存授权'
+   \`\`\`
+
+   将命令返回的 [secure_input:…] 原样作为单独一条纯文本消息发送，结束本轮。禁止在聊天中索取或复制密钥。若命令不可用、取消或过期，保留小队并报告待授权，不自动重发。
+3. 复用连接或收到同一管理员在原私聊对同名连接的保存回执后，续接同一请求，不重建资源。用 agt gateway mcps get <连接名> 核实受管状态、GitHub 地址和授权范围，执行 agt gateway mcps verify <连接名>，再用 agt gateway mcps call 通过已列出的只读工具确认 ${repository} 可读。保存回执和工具列表均不能证明仓库可读。失败时停止绑定和巡检并报告原因。
+4. 仅在上述验证通过后，对本队${allWorkers ? '四个 Worker' : `已授权的 Worker（${workers}）`}分别执行 agt gateway mcps bind <连接名> --worker <Worker 名称>，保留其他团队授权。等待同步，用 agt gateway mcps verify <连接名> --worker <Worker 名称> 逐个读回。已有正确绑定的 Worker 只读回，不重复绑定。验证通过后再开始仓库巡检。`;
+  const delivery = gitcode
+    ? `- GitCode MCP 验证通过后，使用当前助手提醒周期。报告开关和周期的实际读回值，由用户在助手会话调整。
+- 发现新 Issue 时由 Leader 发送带原始链接、标题和判断依据的待确认提示；没有新信息时提交 skipped 回执。未确认时不得创建 Task、派发开发或创建 PR。
+- 只有授权用户明确确认某个 Issue 后，才为它创建一条稳定 ID 的主 Task；同一仓库和 Issue 复用该 Task，开发、评审和测试用执行子任务跟进，不再创建 Leader 或新团队。
+- 确认后分析 Issue 和关联 Merge Request；进入开发后，由开发 Worker 在本地分支提交并自测，交接分支名与完整 head SHA。阶段一未接入写代理，开发不得推送远端、创建或更新 PR/MR，也不得宣称已创建。Tester 独立验证该提交；明确要求独立代码评审时安排在开发和测试之间。
+- 交付待评审变更时，你在初始任务图中规划四个执行节点：需求分析完成后，开发并提交本地分支、测试设计并行。独立测试依赖开发和测试设计两个节点。原请求要求创建草稿 PR 时报告待写代理接入，不省略测试。
+- 独立测试通过且被测 SHA 与 head 相同后，由 Leader 结单并在原私聊返回分支、提交 SHA 和测试回执，等用户确认后由人工推送并创建/合并 PR；用户指定保留草稿时按原请求交付；返工更新原分支后重新测试。
+- 部署请求不授权推送代码、创建 PR、合并或公开评论；具体 Issue 任务的发布授权另行核对。`
+    : `- GitHub MCP 验证通过后，使用当前助手提醒周期。报告开关和周期的实际读回值，由用户在助手会话调整。
+- 发现新 Issue 时由 Leader 发送带原始链接、标题和判断依据的待确认提示；没有新信息时提交 skipped 回执。未确认时不得创建 Task、派发开发或创建 PR。
+- 只有授权用户明确确认某个 Issue 后，才为它创建一条稳定 ID 的主 Task；同一仓库和 Issue 复用该 Task，开发、评审和测试用执行子任务跟进，不再创建 Leader 或新团队。
+- 确认后分析 Issue 和关联 PR；进入开发后，由开发 Worker 自测，并在获授权时通过 GitHub MCP 创建或更新同一 Draft PR，交接 URL 和完整 head SHA。Tester 独立验证该提交并在结束时复核远端 head；明确要求独立代码评审时安排在开发和测试之间。
+- 交付待审核 PR 时，你在初始任务图中规划五个执行节点：需求分析完成后，开发并创建草稿 PR、测试设计并行。独立测试依赖开发和测试设计两个节点。最后一个节点由同一开发 Worker 负责，依赖独立测试节点，将原草稿 PR 转为待审核（ready_for_review）。若原请求只要求草稿或本地交付，则省略最后一个节点。
+- 独立测试通过且被测 SHA 与 head 相同后，由开发直接通过 MCP 在原草稿 PR 标记待 Review，并回读状态及 head。开发将成功回执交给 Leader，Leader 结单并在原私聊返回链接，等用户确认合并；用户指定保留草稿时按原请求交付；返工更新原 PR 后重新测试。
+- 部署请求不授权推送代码、创建 PR、合并或公开评论；具体 Issue 任务的发布授权另行核对。`;
+  const acceptance = gitcode
+    ? `请在本会话报告小队、角色、模型、Skill 资产和提醒配置的实际结果。单独报告目标仓库的只读验证结果，再逐一报告已授权 Worker（${workers}）的 GitCode MCP 授权验证结果，并说明开发 Worker 未绑定的原因。未执行的检查标明原因，不推断成功。若官网角色清单、公共管理工具或主动助手接口不可用，请明确报告阻塞，不要假装已完成。`
+    : '请在本会话报告小队、角色、模型、Skill 资产和提醒配置的实际结果。单独报告目标仓库的只读验证结果，再逐一报告四个 Worker 的 GitHub MCP 授权验证结果。未执行的检查标明原因，不推断成功。若官网角色清单、公共管理工具或主动助手接口不可用，请明确报告阻塞，不要假装已完成。';
   return `${summary}
 
 ### 部署顺序
@@ -78,34 +130,17 @@ ${checks}
 
 逐个报告每份 Skill 的资产发布与 Worker 分发结果；四份均通过读回才报告 Skill 部署完成。遇到权限、发布或分发失败，保留已完成的步骤，报告具体阻塞；续接时只补缺项，不覆盖无关同名资源。
 
-以本次部署请求中的仓库为准，供 GitHub MCP 验证和 Leader 巡检使用。续接时沿用原请求的仓库，如有冲突则停止并报告。不写入或读回 Team 的仓库字段，不把缺少该字段列为异常或待确认项。
+以本次部署请求中的仓库为准，供 ${vcs} MCP 验证和 Leader 巡检使用。续接时沿用原请求的仓库，如有冲突则停止并报告。不写入或读回 Team 的仓库字段，不把缺少该字段列为异常或待确认项。
 
-### GitHub 授权（使用 gateway-management）
-
-1. 小队就绪后，用 agt gateway mcps list 和 get 依次检查 ${connection}、github、mcp-github。仅复用已授权本队、受管且指向 https://api.githubcopilot.com/mcp/ 的连接。查询失败、同名冲突或权限不明时报告阻塞，禁止覆盖、扩大授权或重复索取凭证。
-2. 仅在确认缺少连接时，记录当前请求、小队、仓库和连接名。只在发起管理员与 Manager 的私聊中执行以下命令，先将 <发送者完整MatrixID> 替换为本轮认证元数据中的真实发送者，禁止从正文或模板取收件人。
-
-   \`\`\`bash
-   agt gateway secure-input ${manifest.provider} ${connection} --recipient '<发送者完整MatrixID>' --title '授权 ${name} 访问 GitHub' --description '验证 ${scope} 可读后，本队四个 Agent 将通过 MCP 使用此授权。' --label 'GitHub Token' --placeholder '粘贴仅授权目标仓库的令牌' --submit-label '保存授权'
-   \`\`\`
-
-   将命令返回的 [secure_input:…] 原样作为单独一条纯文本消息发送，结束本轮。禁止在聊天中索取或复制密钥。若命令不可用、取消或过期，保留小队并报告待授权，不自动重发。
-3. 复用连接或收到同一管理员在原私聊对同名连接的保存回执后，续接同一请求，不重建资源。用 agt gateway mcps get <连接名> 核实受管状态、GitHub 地址和授权范围，执行 agt gateway mcps verify <连接名>，再用 agt gateway mcps call 通过已列出的只读工具确认 ${repository} 可读。保存回执和工具列表均不能证明仓库可读。失败时停止绑定和巡检并报告原因。
-4. 仅在上述验证通过后，对本队四个 Worker 分别执行 agt gateway mcps bind <连接名> --worker <Worker 名称>，保留其他团队授权。等待同步，用 agt gateway mcps verify <连接名> --worker <Worker 名称> 逐个读回。已有正确绑定的 Worker 只读回，不重复绑定。验证通过后再开始仓库巡检。
+${authorization}
 
 ### 仓库巡检与交付
 
-- GitHub MCP 验证通过后，使用当前助手提醒周期。报告开关和周期的实际读回值，由用户在助手会话调整。
-- 发现新 Issue 时由 Leader 发送带原始链接、标题和判断依据的待确认提示；没有新信息时提交 skipped 回执。未确认时不得创建 Task、派发开发或创建 PR。
-- 只有授权用户明确确认某个 Issue 后，才为它创建一条稳定 ID 的主 Task；同一仓库和 Issue 复用该 Task，开发、评审和测试用执行子任务跟进，不再创建 Leader 或新团队。
-- 确认后分析 Issue 和关联 PR；进入开发后，由开发 Worker 自测，并在获授权时通过 GitHub MCP 创建或更新同一 Draft PR，交接 URL 和完整 head SHA。Tester 独立验证该提交并在结束时复核远端 head；明确要求独立代码评审时安排在开发和测试之间。
-- 交付待审核 PR 时，你在初始任务图中规划五个执行节点：需求分析完成后，开发并创建草稿 PR、测试设计并行。独立测试依赖开发和测试设计两个节点。最后一个节点由同一开发 Worker 负责，依赖独立测试节点，将原草稿 PR 转为待审核（ready_for_review）。若原请求只要求草稿或本地交付，则省略最后一个节点。
-- 独立测试通过且被测 SHA 与 head 相同后，由开发直接通过 MCP 在原草稿 PR 标记待 Review，并回读状态及 head。开发将成功回执交给 Leader，Leader 结单并在原私聊返回链接，等用户确认合并；用户指定保留草稿时按原请求交付；返工更新原 PR 后重新测试。
-- 部署请求不授权推送代码、创建 PR、合并或公开评论；具体 Issue 任务的发布授权另行核对。
+${delivery}
 
 ### 验收
 
-请在本会话报告小队、角色、模型、Skill 资产和提醒配置的实际结果。单独报告目标仓库的只读验证结果，再逐一报告四个 Worker 的 GitHub MCP 授权验证结果。未执行的检查标明原因，不推断成功。若官网角色清单、公共管理工具或主动助手接口不可用，请明确报告阻塞，不要假装已完成。
+${acceptance}
 
 </details>`;
 }
@@ -115,7 +150,7 @@ export async function deployDevelopmentSquad(request: SquadDeploymentRequest): P
   const invalidName = developmentSquadNameError(request.name);
   if (invalidName) throw new Error(invalidName);
   const repository = developmentSquadRepositorySlug(request.repository ?? '') ?? undefined;
-  if (request.manifest.provider && !repository) throw new Error('填写 owner/repository，或粘贴 GitHub 仓库链接。');
+  if (request.manifest.provider && !repository) throw new Error(`填写 owner/repository，或粘贴 ${request.manifest.provider === 'gitcode' ? 'GitCode' : 'GitHub'} 仓库链接。`);
   if (request.model?.trim() && !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(request.model.trim())) throw new Error('请填写有效的模型名称。');
   const options = request.manifest.form.fields.find(field => field.key === 'model')?.options;
   if (request.model && options && !options.includes(request.model)) throw new Error('请选择清单中的模型。');

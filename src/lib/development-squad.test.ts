@@ -15,6 +15,13 @@ const manifest = parseSquadManifest({
   skills: DEVELOPMENT_ROLES.map(r => ({ role: r.id, name: r.skillName, path: `v2/${r.skillName}/SKILL.md` })),
 });
 const request = { manifest, name: 'dev-team', repository: 'owner/demo', requestId: 'request-1' };
+const gitcodeManifest = parseSquadManifest({
+  version: '1.3.0', team: { name: 'dev-team' },
+  agents: DEVELOPMENT_ROLES.map(r => ({ role: r.id, runtime: 'codex' })),
+  mcps: [{ name: 'gitcode', secureInput: { provider: 'gitcode' }, roles: ['leader', 'reviewer', 'tester'] }],
+  skills: DEVELOPMENT_ROLES.map(r => ({ role: r.id, name: r.skillName, path: `v2/${r.skillName}/SKILL.md` })),
+});
+const gitcodeRequest = { ...request, manifest: gitcodeManifest };
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(useMatrixStore.getState).mockReturnValue({ isLoggedIn: true, homeserver: 'https://matrix.test', accessToken: 'test-only' } as ReturnType<typeof useMatrixStore.getState>);
@@ -116,6 +123,28 @@ describe('Manager-owned development squad provisioning', () => {
     vi.mocked(matrixApi.getJoinedRooms).mockResolvedValue({ joined_rooms: [] });
     await expect(deployDevelopmentSquad(request)).rejects.toThrow('尚未加入');
     expect(matrixApi.sendMessage).not.toHaveBeenCalled();
+  });
+  it('asks for a GitCode read-only secure input and binds only the listed roles', () => {
+    const prompt = developmentSquadPrompt(gitcodeRequest);
+    expect(prompt).toContain('负责仓库：[owner/demo](https://gitcode.com/owner/demo)');
+    expect(prompt).toContain('### GitCode 授权（使用 gateway-management）');
+    expect(prompt).toContain("agt gateway secure-input gitcode gitcode-dev-team --recipient '<发送者完整MatrixID>' --title '授权 dev-team 访问 GitCode'");
+    expect(prompt).toContain("--label 'GitCode Token'");
+    expect(prompt).toContain('指向 https://api.gitcode.com/api/v5 的连接');
+    expect(prompt).toContain('dev-team-leader、dev-team-reviewer、dev-team-tester');
+    expect(prompt).not.toContain('bind <连接名> --worker <Worker 名称>：dev-team-developer');
+    expect(prompt).toContain('不得为未列出的 Worker（尤其是开发 Worker）绑定该只读连接');
+    expect(prompt).toContain('阶段一 GitCode MCP 仅开放只读工具');
+    expect(prompt).toContain('规划四个执行节点');
+    expect(prompt).not.toContain('五个执行节点');
+    expect(prompt).not.toContain('创建或更新同一 Draft PR');
+    expect(prompt).toContain('再逐一报告已授权 Worker（dev-team-leader、dev-team-reviewer、dev-team-tester）的 GitCode MCP 授权验证结果');
+  });
+  it('normalizes a pasted GitCode repository URL before handing it to Manager', async () => {
+    await deployDevelopmentSquad({ ...gitcodeRequest, repository: 'https://gitcode.com/owner/demo/' });
+    expect(matrixApi.sendMessage).toHaveBeenCalledWith('https://matrix.test', 'test-only', '!manager:test',
+      expect.stringContaining('负责仓库：[owner/demo](https://gitcode.com/owner/demo)\n'), expect.anything());
+    await expect(deployDevelopmentSquad({ ...gitcodeRequest, repository: '' })).rejects.toThrow('GitCode 仓库链接');
   });
   it('does not fall back to another Manager or report success on delivery failure', async () => {
     vi.mocked(agentteamsApi.listManagers).mockResolvedValue([{ name: 'other', phase: 'Running' }] as ManagerResponse[]);

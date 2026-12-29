@@ -22,7 +22,20 @@ describe('development squad manifest', () => {
     { ...manifest, skills: [skills[1], ...skills.slice(1)] },
     { ...manifest, skills: [{ ...skills[0], path: 'https://other.test/SKILL.md' }, ...skills.slice(1)] },
     { ...manifest, mcps: [{ name: 'github', secureInput: { provider: 'other' } }] },
+    { ...manifest, mcps: [{ name: 'gitcode', secureInput: { provider: 'gitcode' }, roles: ['leader', 'developer'] }] },
+    { ...manifest, mcps: [{ name: 'gitcode', secureInput: { provider: 'gitcode' }, roles: [] }] },
+    { ...manifest, mcps: [{ name: 'github', secureInput: { provider: 'gitcode' } }] },
   ])('blocks an invalid template %#', bad => {
     expect(() => parseSquadManifest(bad)).toThrow('清单');
+  });
+  it('accepts a read-only GitCode MCP scoped to non-developer roles', () => {
+    const template = parseSquadManifest({ ...manifest,
+      mcps: [{ name: 'gitcode', secureInput: { provider: 'gitcode' }, roles: ['leader', 'reviewer', 'tester'] }] });
+    expect(template.provider).toBe('gitcode');
+    expect(template.mcps).toEqual([{ name: 'gitcode', provider: 'gitcode', roles: ['leader', 'reviewer', 'tester'] }]);
+  });
+  it('defaults GitCode bindings to read-only roles', () => {
+    const template = parseSquadManifest({ ...manifest, mcps: [{ name: 'gitcode', secureInput: { provider: 'gitcode' } }] });
+    expect(template.mcps[0].roles).toEqual(['leader', 'reviewer', 'tester']);
   });
 });

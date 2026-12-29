@@ -10,6 +10,17 @@ export const DEVELOPMENT_ROLES = [
   { id: 'tester', title: '测试工程师', skillName: 'dev-squad-tester', description: '验证功能、边界与回归，并输出可复现的测试报告。' },
 ] as const;
 
+export const DEVELOPMENT_PROVIDERS = ['github', 'gitcode'] as const;
+export type DevelopmentProvider = typeof DEVELOPMENT_PROVIDERS[number];
+
+// Stage 1 GitCode MCP is read-only: the developer role must not be bound to it.
+const providerRoles: Record<DevelopmentProvider, readonly string[]> = {
+  github: DEVELOPMENT_ROLES.map(({ id }) => id),
+  gitcode: ['leader', 'reviewer', 'tester'],
+};
+
+export type SquadMcp = { name: DevelopmentProvider; provider: DevelopmentProvider; roles: string[] };
+
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -39,8 +50,7 @@ export function parseSquadManifest(raw: unknown, id = 'development-squad') {
   if (!record(team) || typeof team.name !== 'string' || developmentSquadNameError(team.name)
     || !Array.isArray(agents) || !agents.length || agents.length > 12
     || !Array.isArray(skills) || skills.length !== agents.length || !Array.isArray(mcps)) throw invalid;
-  if (development ? (agents.length !== DEVELOPMENT_ROLES.length || mcps.length !== 1
-    || mcps[0]?.name !== 'github' || mcps[0]?.secureInput?.provider !== 'github') : mcps.length !== 0) throw invalid;
+  if (development ? (agents.length !== DEVELOPMENT_ROLES.length || mcps.length < 1 || mcps.length > 2) : mcps.length !== 0) throw invalid;
 
   const form = development && raw.form === undefined ? legacyForm : raw.form;
   if (!record(form) || !label(form.title) || !label(form.description) || !label(form.submitLabel) || !Array.isArray(form.fields)) throw invalid;
@@ -71,7 +81,28 @@ export function parseSquadManifest(raw: unknown, id = 'development-squad') {
     return { id: role, title, description: known?.description, runtime: agent.runtime, skillName: skill.name as string, path: skill.path as string };
   });
   if (!seen.has('leader')) throw invalid;
-  return { id, version, team: { name: team.name }, agents: roles, provider: development ? 'github' : undefined,
+
+  const roleIds = new Set(roles.map(role => role.id));
+  const mcpNames = new Set<string>();
+  const parsedMcps: SquadMcp[] = mcps.map(item => {
+    if (!record(item) || Object.keys(item).some(key => !['name', 'secureInput', 'roles'].includes(key))) throw invalid;
+    const input = item.secureInput;
+    if (!record(input) || Object.keys(input).length !== 1 || typeof input.provider !== 'string'
+      || !(DEVELOPMENT_PROVIDERS as readonly string[]).includes(input.provider)) throw invalid;
+    const provider = input.provider as DevelopmentProvider;
+    if (item.name !== provider || mcpNames.has(provider)) throw invalid;
+    mcpNames.add(provider);
+    const allowed = providerRoles[provider];
+    if (allowed.some(role => !roleIds.has(role))) throw invalid;
+    const requested = item.roles === undefined ? [...allowed] : item.roles;
+    if (!Array.isArray(requested) || !requested.length
+      || requested.some(role => typeof role !== 'string' || !allowed.includes(role))
+      || new Set(requested).size !== requested.length) throw invalid;
+    return { name: provider, provider, roles: requested as string[] };
+  });
+
+  return { id, version, team: { name: team.name }, agents: roles, mcps: parsedMcps,
+    provider: development ? parsedMcps[0].provider : undefined,
     form: { title: form.title, description: form.description, submitLabel: form.submitLabel, fields } };
 }
 

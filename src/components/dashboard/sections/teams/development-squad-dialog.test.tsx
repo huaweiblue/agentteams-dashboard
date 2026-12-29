@@ -96,6 +96,21 @@ describe('development squad request dialog', () => {
     expect(screen.queryByText('GitHub 授权')).toBeNull();
     expect(screen.getByRole('button', { name: '开始' })).toBeEnabled();
   });
+  it('shows GitCode read-only authorization scoped to the bound roles', async () => {
+    const gitcode = parseSquadManifest({ version: '1.3.0', team: { name: 'dev-team' },
+      agents: DEVELOPMENT_ROLES.map(role => ({ role: role.id, runtime: 'codex' })),
+      skills: DEVELOPMENT_ROLES.map(role => ({ role: role.id, name: role.skillName, path: `v1/${role.skillName}/SKILL.md` })),
+      mcps: [{ name: 'gitcode', secureInput: { provider: 'gitcode' }, roles: ['leader', 'reviewer', 'tester'] }] });
+    render(<DevelopmentSquadDialog manifest={gitcode} open onOpenChange={() => {}} onRequested={() => {}} />);
+    await screen.findByDisplayValue('dev-team');
+    expect(screen.getByPlaceholderText('https://gitcode.com/owner/repository')).toBeInTheDocument();
+    expect(screen.getByText('GitCode 授权')).toBeInTheDocument();
+    expect(screen.getByText(/开发 Worker 不绑定该连接/)).toBeInTheDocument();
+    expect(screen.getByText(/已授权角色：dev-team-leader、dev-team-reviewer、dev-team-tester/)).toBeInTheDocument();
+    expect(screen.queryByText('如何创建令牌？')).toBeNull();
+    fireEvent.change(screen.getByLabelText('负责仓库'), { target: { value: 'https://gitcode.com/owner/demo' } });
+    expect(screen.getByRole('button', { name: '一键部署' })).toBeEnabled();
+  });
   it('reuses the request ID on a manual retry without native randomUUID', async () => {
     vi.stubGlobal('crypto', { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) });
     vi.mocked(deployDevelopmentSquad).mockRejectedValue(new Error('delivery unknown'));
